@@ -12,12 +12,27 @@ A record is a tick, a channel name and a payload: raw bytes, or any plain value 
 | Small files | Chunks are compressed (zstd by default). A file that reaches its size limit is finished cleanly. |
 | "Save that" | The most recent play is kept in memory and any part of it can be written out as a normal replay. |
 
-## Install
+## Install / Getting started
 
 1. Get [Godot 4.7](https://godotengine.org/download).
 2. Either use [GameSpice Bootstrap](https://github.com/gamespice-platform/bootstrap), which clones every project and links the addons, or copy `addons/gs_replay/` and [GameSpice Core](https://github.com/gamespice-platform/core)'s `addons/gs_core/` into your project and enable gs-replay in *Project > Project Settings > Plugins*.
 
+```bash
+git clone https://github.com/gamespice-platform/replay
+cp -r replay/addons/gs_replay your-project/addons/   # then enable the plugin (copy gs_core too)
+```
+
 GameSpice Core is the only dependency.
+
+## What it does
+
+| Feature | State |
+| --- | --- |
+| Record snapshots, events, chat and commands on a dedicated server | Works |
+| Compressed chunks (zstd by default) with a size cap and crash-safe chunking | Works |
+| Playback with seek, speed, pause and channel filter (`GSReplayPlayer`) | Works |
+| Tamper check: a changed chunk is refused | Works |
+| Kill view and killcam host | Documented in `docs/killview.md`; not covered in this README |
 
 ## Recording
 
@@ -123,6 +138,12 @@ These nine games vendor it:
 - [Wipeout](https://zeesgames.com/wipeout)
 
 The whole collection is at [zeesgames.com](https://zeesgames.com).
+
+## Documentation
+
+- [`docs/design.md`](docs/design.md): design.
+- [`docs/killview.md`](docs/killview.md): the kill view.
+- [`docs/killcam-host.md`](docs/killcam-host.md): `GSKillcamHost`.
 
 ## Status
 
