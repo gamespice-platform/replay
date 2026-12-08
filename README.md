@@ -129,3 +129,15 @@ The whole collection is at [zeesgames.com](https://zeesgames.com).
 This is a GameSpice addon, MIT licensed and built with Claude Code. `replay_selftest` is the main headless scene, with `killcam_selftest`, `killview_selftest`, `net_selftest` and `cfg_selftest` beside it. [Zee's Games](https://zeesgames.com) are built on GameSpice addons and run on live servers, and nine of them vendor this addon. Report bugs on the [issue tracker](https://github.com/gamespice-platform/replay/issues).
 
 MIT licence, see [LICENSE](LICENSE). The only closed part of the [**GameSpice**](https://gamespice.net) platform is the web back end; you can use your own instead of GameSpice's.
+
+## Status: work in progress
+
+GameSpice is large and still a big work in progress, in active development. A lot of it works, but it is not ready for general use yet. APIs, addon versions and layouts can change, so expect rough edges and breaking changes. No dates are promised.
+
+It is also a very large codebase: 94 public repositories in this organisation, many addons and many games built on them, and about 6,900 lines of code in this repo. That size is a big part of why things take time to finish and polish.
+
+- Works today: Records what a dedicated server decided during a match (snapshots, events, chat, commands) so the match can be played back later: to watch it, to review it, or as evidence when somebody is reported.
+- Tested: headless suite `replay_selftest.tscn`.
+- In use: games in Zee's Games run it on live servers.
+- Not ready: the API is still moving; the latest tag is `v0.1.25` and any tag can still bring breaking changes.
+- Problems and plans: [issue tracker](https://github.com/gamespice-platform/replay/issues).
