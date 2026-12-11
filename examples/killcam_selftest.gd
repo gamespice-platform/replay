@@ -4,7 +4,7 @@ extends Node
 ## replay is slowed at the kill and bounded, a skip or a disabled killcam ends it at once.
 
 const SECTIONS := 10
-const CHECKS := 74
+const CHECKS := 75
 const STEP := 1.0 / 60.0
 
 var _passed := 0
@@ -81,6 +81,8 @@ func _test_buffer() -> void:
 	var last := b.last_event(&"kill")
 	_check(not last.is_empty() and int(last["data"]["killer"]) == 4 and float(last["time"]) == 19.0,
 		"the last kill is the newest one noted")
+	_check(int(b.last_event(&"kill", "killer", 3)["data"]["victim"]) == 9 and b.last_event(&"kill", "killer", 7).is_empty(),
+		"a kind and a field pick the newest matching event, or none")
 	_check(b.events_between(17.5, 18.7).size() == 2 and b.events_between(17.5, 20.0, &"kill").size() == 2,
 		"events are found by time and by kind")
 	_fill(b, 20.0 + STEP, 23.5)
@@ -310,9 +312,12 @@ func _test_host() -> void:
 		h.frame()
 		if absf(clock[0] - 8.0) < STEP * 0.5:
 			h.note_kill(&"k", &"v", "rifle")
-	_check(h.buffer.frame_count() > 400 and h.buffer.last_event(&"kill")["data"]["killer"] == &"k",
-		"frames and the kill (with StringName ids) went into the buffer")
-	_check(h.match_ended() and h.is_playing(), "the match's end starts the replay")
+		if absf(clock[0] - 8.5) < STEP * 0.5:
+			h.note_kill(&"v", &"k", "pistol")
+	_check(h.buffer.frame_count() > 400 and h.buffer.last_event(&"kill")["data"]["killer"] == &"v",
+		"frames and the kills (with StringName ids) went into the buffer")
+	h.winner = &"k"
+	_check(h.match_ended() and h.is_playing(), "the match's end starts the replay of the winner's kill, not the last one")
 	h.killcam.advance(STEP)
 	_check(h.camera.current and h.camera.global_position.y > 1.0, "the host's camera takes over at the killer's eye")
 	_check(not killer.visible and victim.visible, "the killer's body is hidden in the eye view, the victim's shown")

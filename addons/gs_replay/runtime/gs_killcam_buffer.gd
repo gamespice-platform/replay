@@ -36,11 +36,13 @@ func note_event(time: float, kind: StringName, data: Dictionary = {}) -> void:
 	_evict(maxf(time, newest_time()))
 
 
-## The newest event of [param kind] as {time, kind, data}, or {} if none is held.
-func last_event(kind: StringName) -> Dictionary:
+## The newest event of [param kind] as {time, kind, data}, or {} if none is held. With a [param field], only an
+## event whose data holds [param value] there.
+func last_event(kind: StringName, field: String = "", value: Variant = null) -> Dictionary:
 	for i in range(_events.size() - 1, -1, -1):
-		if _events[i]["kind"] == kind:
-			return _events[i]
+		var e := _events[i]
+		if e["kind"] == kind and (field.is_empty() or (e["data"] as Dictionary).get(field) == value):
+			return e
 	return {}
 
 

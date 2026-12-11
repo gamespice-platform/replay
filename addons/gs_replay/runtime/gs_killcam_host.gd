@@ -62,6 +62,10 @@ var pose_hz: float = 30.0
 ## (player, touched[player]): puts back what [member place_body_fn] saved.
 var restore_body_fn: Callable = Callable()
 
+## The match winner's id, set before [method match_ended]: the final killcam replays the winner's newest kill held
+## in the buffer, else the newest kill of all. null or [member no_id] (the default) is the newest kill of all.
+var winner: Variant = null
+
 ## (kill data) -> bool: false skips the replay (a suicide, say).
 var can_play_fn: Callable = func(_data: Dictionary) -> bool: return true
 
@@ -196,7 +200,10 @@ func match_ended() -> bool:
 		if not rules.final_killcam:
 			over.emit(false)
 			return false
-	var kill := buffer.last_event(&"kill")
+	var by_winner: bool = winner != null and winner != no_id
+	var kill := buffer.last_event(&"kill", "killer" if by_winner else "", winner)
+	if kill.is_empty():
+		kill = buffer.last_event(&"kill")
 	var killer_id: Variant = kill["data"].get("killer", no_id) if not kill.is_empty() else no_id
 	var killer: Node = _player(killer_id)
 	if not killcam.enabled() or killer == null or not bool(can_play_fn.call(kill["data"])):

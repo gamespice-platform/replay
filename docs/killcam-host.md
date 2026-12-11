@@ -36,6 +36,7 @@ With `cull_unseen` (on by default) a body farther than `CULL_NEAR` and outside t
 | `pose_unchanged_fn` | unset | `(player) -> bool`: true when the body has changed no bone since `pose_fn` last read it, so that pose is kept again without a read; see below |
 | `event_fn` | unset | `(player, row a, row b, alpha, is_victim)` for every body each replayed frame after it is placed: the recorded rows either side of the moment (state_fn's `[feet, yaw, pitch, alive, eye height] + aux`), so a game can play what they say happened, a shot by the aux's fire counter or a death by `alive` turning false (API level 8) |
 | `can_play_fn` | always | refuse a replay (a suicide) |
+| `winner` | null, the newest kill | the match winner's id, set before `match_ended()`: the final killcam is the winner's newest held kill, else the newest kill (level 14) |
 | `camera_mode_fn`, `world_mask` | the killer's eye, layer 1 | `GSKillViewRules.Camera` and the boom's mask |
 | `present_fn` | unset | `(view: Dictionary)` each frame with `{camera, aux, fov, behind}` and `{}` at the end: draw the killer's viewmodel and HUD |
 | `camera_cull_extra` | 0 | layers the camera also draws (a local body's layer) |
