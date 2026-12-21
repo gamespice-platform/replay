@@ -73,6 +73,11 @@ func is_active() -> bool:
 func play(clip: Dictionary, info: Dictionary) -> bool:
 	if kv == null:
 		return false
+	# Nothing of the world shows while the loading gate is closed, a kill view included.
+	var gate: Variant = GSRegistry.get_service(&"gs_load_gate")
+	if gate is Node and (gate as Node).has_method(&"is_open") and not (gate as Node).call(&"is_open"):
+		GSLog.debug(CHANNEL, "no kill view", {"why": "still loading"})
+		return false
 	# Before play_clip: its first frame can already make the replay camera current.
 	var before := get_viewport().get_camera_3d()
 	_killer = int(clip.get("killer", 0))
