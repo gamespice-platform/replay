@@ -41,7 +41,7 @@ With `cull_unseen` (on by default) a body farther than `CULL_NEAR` and outside t
 | `present_fn` | unset | `(view: Dictionary)` each frame with `{camera, aux, fov, behind}` and `{}` at the end: draw the killer's viewmodel and HUD |
 | `camera_cull_extra` | 0 | layers the camera also draws (a local body's layer) |
 | `weapon_name_fn`, `weapon_icon_fn`, `hide_while_playing`, `seconds_fn`, `now_fn` | see the script | banner, HUD hiding, length, a test clock |
-| `rules` | null | a `GSKillViewRules`: `mp_killview_final` 0 skips the final killcam, `mp_killview_skip_grace` ignores skip keys for the first seconds |
+| `rules` | null | a `GSKillViewRules`: `mp_killview_final` 0 skips the final killcam, `mp_killview_skip_grace` ignores skip keys until the replay has been on screen that long |
 
 ## Bodies in their recorded pose
 

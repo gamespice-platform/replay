@@ -4,7 +4,7 @@ extends Node
 ## replay is slowed at the kill and bounded, a skip or a disabled killcam ends it at once.
 
 const SECTIONS := 10
-const CHECKS := 75
+const CHECKS := 78
 const STEP := 1.0 / 60.0
 
 var _passed := 0
@@ -231,6 +231,25 @@ func _test_skip_and_disabled() -> void:
 	_fill(early, 11.0, 12.0)
 	_check(not k.play(early, {"time": 10.0}).ok, "a kill from before the buffer is refused")
 	_check(not k.play(b, {}).ok, "as is no kill at all")
+
+	# A match end: the frames after the kill are not in yet, and the wait for them is as long as the grace.
+	var live := GSKillcamBuffer.new()
+	_fill(live, 0.0, 10.0)
+	live.note_event(10.0, &"kill")
+	ended.clear()
+	var _waiting := k.play(live, live.last_event(&"kill"))
+	var t := 10.0
+	while k.state == GSKillcam.State.WAITING and t < 13.0:
+		t += STEP
+		var _ok := live.push_frame(t, {"x": t})
+		k.advance(STEP)
+	_check(k.state == GSKillcam.State.PLAYING and t - 10.0 >= k.skip_grace - STEP,
+		"the wait for the picture outlasts the grace (%.2f s)" % (t - 10.0))
+	k._unhandled_input(press)
+	_check(ended.is_empty() and k.state == GSKillcam.State.PLAYING, "a skip key on the first frame drawn is ignored")
+	k.advance(k.skip_grace)
+	k._unhandled_input(press)
+	_check(ended == [true], "and skips once the grace has been on screen")
 	k.free()
 	_done()
 

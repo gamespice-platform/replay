@@ -37,7 +37,8 @@ signal finished(skipped: bool)
 ## Input actions that skip it; any one pressed skips.
 @export var skip_actions: PackedStringArray = PackedStringArray(["ui_cancel", "ui_accept"])
 
-## Seconds after [method play] that skip keys are ignored (the banner's button still works).
+## Seconds from the first frame drawn that skip keys are ignored, and the whole wait before it (the banner's button
+## still works). Counted from the picture, not [method play]: the wait for the frames after the kill is as long.
 @export_range(0.0, 5.0, 0.1) var skip_grace: float = 1.0
 
 ## Whether the player may skip (input or the banner's button); off hides the button.
@@ -69,6 +70,8 @@ var _to: float = 0.0
 var _pos: float = 0.0
 var _waited: float = 0.0
 var _elapsed: float = 0.0
+# Seconds since the first frame was drawn; [member _elapsed] counts the wait too, for the budget.
+var _shown: float = 0.0
 
 
 func _process(delta: float) -> void:
@@ -77,11 +80,13 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if state == State.IDLE or event.is_echo() or _elapsed < skip_grace:
+	if state == State.IDLE or event.is_echo() or _shown < skip_grace:
 		return
 	for action in skip_actions:
 		if InputMap.has_action(action) and event.is_action_pressed(action):
 			get_viewport().set_input_as_handled()
+			if skip_allowed:
+				GSLog.info(CHANNEL, "killcam skipped by a key", {"action": action, "shown": _shown})  # perf-lint: allow alloc once per skip
 			request_skip()
 			return
 
@@ -113,6 +118,7 @@ func play(p_buffer: GSKillcamBuffer, kill: Dictionary, info: Dictionary = {}) ->
 	_kill_time = kill_time
 	_waited = 0.0
 	_elapsed = 0.0
+	_shown = 0.0
 	state = State.WAITING
 	if show_banner:
 		if banner == null:
@@ -138,6 +144,7 @@ func advance(delta: float) -> void:
 		return
 	if state != State.PLAYING:
 		return
+	_shown += delta
 	_pos = minf(_pos + delta * speed_at(_pos), _to)
 	_emit_frame()
 	if _pos >= _to or _elapsed >= max_seconds:
