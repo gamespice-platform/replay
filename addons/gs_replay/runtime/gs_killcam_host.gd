@@ -68,6 +68,17 @@ var event_fn: Callable = Callable()
 ## Poses kept per second when there are no [member rules] (they say `mp_killview_pose_hz`); 0 keeps none.
 var pose_hz: float = 30.0
 
+## The [member pose_fn] and [member pose_unchanged_fn] that [member poses_fn] stands in for. Set all three: once a game or
+## mod replaces either, the poses come from those again.
+var poses_for: Callable = Callable()
+var unchanged_for: Callable = Callable()
+
+## (players: Array, ids: Array, last: Dictionary, held: Dictionary) -> PackedInt32Array, optional: records many bodies'
+## poses in one call. It puts each player's pose, unless empty, into [code]held[/code] under his id: the one in
+## [code]last[/code] while unchanged, else a read. Returns how many it kept, then the places it left, which
+## [member pose_unchanged_fn] and [member pose_fn] record.
+var poses_fn: Callable = Callable()
+
 ## (player, touched[player]): puts back what [member place_body_fn] saved.
 var restore_body_fn: Callable = Callable()
 
@@ -269,19 +280,15 @@ func _record() -> void:
 		return
 	var held := {}
 	var same := pose_unchanged_fn.is_valid()
-	var i := -1
-	for p: Node in players:
-		i += 1
-		var id: Variant = ids[i]
-		# A PackedFloat32Array is copy-on-write: keeping the last read again shares it, it does not copy it.
-		if same and _last_poses.has(id) and bool(pose_unchanged_fn.call(p)):
-			held[id] = _last_poses[id]
-			poses_kept += 1
-			continue
-		var drawn: Variant = pose_fn.call(p)
-		poses_read += 1
-		if drawn is PackedFloat32Array and not (drawn as PackedFloat32Array).is_empty():
-			held[id] = drawn
+	if poses_fn.is_valid() and pose_fn == poses_for and pose_unchanged_fn == unchanged_for:
+		var left: PackedInt32Array = poses_fn.call(players, ids, _last_poses, held)
+		poses_kept += left[0]
+		poses_read += players.size() - left[0] - (left.size() - 1)
+		for n in range(1, left.size()):
+			_pose_one(players[left[n]], ids[left[n]], same, held)
+	else:
+		for at in players.size():
+			_pose_one(players[at], ids[at], same, held)
 	if same:
 		_last_poses = held
 	poses.window_seconds = buffer.window_seconds
@@ -296,6 +303,18 @@ func _record_one(p: Node, at: int, ids: Array, shot: Dictionary) -> void: # perf
 	var row: Array = drawn # perf-lint: allow untyped_array a row mixes types
 	if not row.is_empty():
 		shot[id] = row
+
+
+func _pose_one(p: Node, id: Variant, same: bool, held: Dictionary) -> void: # perf-lint: allow untyped_array ids are whatever id_of_fn answers
+	# A PackedFloat32Array is copy-on-write: keeping the last read again shares it, it does not copy it.
+	if same and _last_poses.has(id) and bool(pose_unchanged_fn.call(p)): # perf-lint: allow dynamic_call the host's own hook
+		held[id] = _last_poses[id]
+		poses_kept += 1
+		return
+	var drawn: Variant = pose_fn.call(p) # perf-lint: allow dynamic_call the host's own hook
+	poses_read += 1
+	if drawn is PackedFloat32Array and not (drawn as PackedFloat32Array).is_empty():
+		held[id] = drawn
 
 
 func _on_started(_kill: Dictionary) -> void:

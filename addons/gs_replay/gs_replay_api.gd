@@ -9,5 +9,6 @@ extends RefCounted
 # 13: GSKillViewRing.is_due / cache_newest, GSKillViewServer.eye_due (an eyes_fn builds only the eyes the ring keeps).
 # 14: GSKillcamHost.winner (the final killcam is the winner's kill), GSKillcamBuffer.last_event(kind, field, value).
 # 15: GSKillcamHost.rows_fn / rows_for (many bodies' rows in one call).
-const LEVEL := 15
+# 16: GSKillcamHost.poses_fn / poses_for / unchanged_for (many bodies' poses in one call).
+const LEVEL := 16
 const OLDEST := 1

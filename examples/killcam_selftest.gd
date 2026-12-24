@@ -3,8 +3,8 @@ extends Node
 ## GSKillcamBuffer and GSKillcam: the rewind picks the right frames, the kill is kept, the
 ## replay is slowed at the kill and bounded, a skip or a disabled killcam ends it at once.
 
-const SECTIONS := 11
-const CHECKS := 82
+const SECTIONS := 12
+const CHECKS := 86
 const STEP := 1.0 / 60.0
 
 var _passed := 0
@@ -24,6 +24,7 @@ func _ready() -> void:
 	_test_freed_body()
 	_test_rows_fn()
 	_test_pose_unchanged()
+	_test_poses_fn()
 	await _test_repose()
 	_test_cull()
 
@@ -488,6 +489,54 @@ func _test_pose_unchanged() -> void:
 	h.queue_free()
 	near.queue_free()
 	far.queue_free()
+	_done()
+
+
+func _test_poses_fn() -> void:
+	_section("GSKillcamHost records poses through poses_fn, unless the hooks it stands in for were replaced")
+	var a := FakeBody.new()
+	var b := FakeBody.new()
+	add_child(a)
+	add_child(b)
+	var clock := [0.0]
+	var asked: Array = []
+	var h := GSKillcamHost.new()
+	h.players_fn = func() -> Array: return [a, b]
+	h.id_of_fn = func(p: Node) -> Variant: return 1 if p == a else 2
+	h.state_fn = func(_p: Node) -> Array: return [Vector3.ZERO, 0.0, 0.0, true, 1.6]
+	h.now_fn = func() -> float: return clock[0]
+	h.pose_fn = func(p: Node) -> PackedFloat32Array:
+		asked.append(p)
+		return PackedFloat32Array([1.0])
+	h.pose_unchanged_fn = func(_p: Node) -> bool: return false
+	h.poses_for = h.pose_fn
+	h.unchanged_for = h.pose_unchanged_fn
+	h.poses_fn = func(_players: Array, ids: Array, last: Dictionary, held: Dictionary) -> PackedInt32Array:
+		held[ids[0]] = last.get(ids[0], PackedFloat32Array([7.0]))
+		return PackedInt32Array([1 if last.has(ids[0]) else 0, 1])
+	add_child(h)
+	h.killcam.auto_process = false
+	h.pose_hz = 60.0
+	var record := func() -> Dictionary:
+		asked.clear()
+		clock[0] += STEP
+		h.frame()
+		return h.poses.sample(clock[0])["b"]
+	var got: Dictionary = record.call()
+	_check(got == {1: PackedFloat32Array([7.0]), 2: PackedFloat32Array([1.0])} and asked == [b],
+		"a pose poses_fn held is recorded, and only the place it left is asked of pose_fn (%s)" % got)
+	got = record.call()
+	_check(got.size() == 2 and h.poses_read == 3 and h.poses_kept == 1, "its reads and kept poses are counted (%d, %d)" % [h.poses_read, h.poses_kept])
+	h.pose_unchanged_fn = func(p: Node) -> bool: return p == b
+	got = record.call()
+	_check(asked == [a] and got.size() == 2, "a pose_unchanged_fn set later is asked for every body")
+	h.pose_unchanged_fn = h.unchanged_for
+	h.pose_fn = func(_p: Node) -> PackedFloat32Array: return PackedFloat32Array([3.0])
+	got = record.call()
+	_check(got == {1: PackedFloat32Array([3.0]), 2: PackedFloat32Array([3.0])}, "and so is a pose_fn (%s)" % got)
+	h.queue_free()
+	a.queue_free()
+	b.queue_free()
 	_done()
 
 

@@ -35,6 +35,7 @@ With `cull_unseen` (on by default) a body farther than `CULL_NEAR` and outside t
 | `place_body_fn`, `restore_body_fn` | none | pose a body, put it back; `touched` is the dictionary to save into, once, before the first change |
 | `pose_fn`, `apply_pose_fn` | unset | record each body's skeleton pose (`GSHumanoidFigure.pose_record`) and draw it back (`pose_apply(a, b, alpha)`) on every shown body; see below |
 | `pose_unchanged_fn` | unset | `(player) -> bool`: true when the body has changed no bone since `pose_fn` last read it, so that pose is kept again without a read; see below |
+| `poses_fn`, `poses_for`, `unchanged_for` | unset | `(players, ids, last, held) -> PackedInt32Array`: records many bodies' poses in one call (a native kernel); returns how many it kept from `last`, then the places it left to `pose_unchanged_fn` and `pose_fn`. Used only while those two are the callables in `unchanged_for` and `poses_for`, so replacing either is never ignored (level 16) |
 | `event_fn` | unset | `(player, row a, row b, alpha, is_victim)` for every body each replayed frame after it is placed: the recorded rows either side of the moment (state_fn's `[feet, yaw, pitch, alive, eye height] + aux`), so a game can play what they say happened, a shot by the aux's fire counter or a death by `alive` turning false (API level 8) |
 | `can_play_fn` | always | refuse a replay (a suicide) |
 | `winner` | null, the newest kill | the match winner's id, set before `match_ended()`: the final killcam is the winner's newest held kill, else the newest kill (level 14) |
