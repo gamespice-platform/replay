@@ -3,8 +3,8 @@ extends Node
 ## GSKillcamBuffer and GSKillcam: the rewind picks the right frames, the kill is kept, the
 ## replay is slowed at the kill and bounded, a skip or a disabled killcam ends it at once.
 
-const SECTIONS := 10
-const CHECKS := 78
+const SECTIONS := 11
+const CHECKS := 82
 const STEP := 1.0 / 60.0
 
 var _passed := 0
@@ -22,6 +22,7 @@ func _ready() -> void:
 	_test_icon()
 	_test_host()
 	_test_freed_body()
+	_test_rows_fn()
 	_test_pose_unchanged()
 	await _test_repose()
 	_test_cull()
@@ -388,6 +389,48 @@ func _test_freed_body() -> void:
 	_check(h._player(&"k") == null, "a freed body handed back by player_for_fn reads as none")
 	h.free()
 	second.queue_free()
+	_done()
+
+
+func _test_rows_fn() -> void:
+	_section("GSKillcamHost records through rows_fn, unless the hooks it stands in for were replaced")
+	var a := FakeBody.new()
+	var b := FakeBody.new()
+	add_child(a)
+	add_child(b)
+	var clock := [0.0]
+	var asked: Array = []
+	var h := GSKillcamHost.new()
+	h.players_fn = func() -> Array: return [a, b]
+	h.state_fn = func(p: Node) -> Array:
+		asked.append(p)
+		return ["script"]
+	h.now_fn = func() -> float: return clock[0]
+	h.rows_for = h.state_fn
+	h.rows_fn = func(_players: Array, ids: Array, shot: Dictionary) -> PackedInt32Array:
+		ids[0] = 71
+		shot[71] = ["native"]
+		return PackedInt32Array([1])
+	add_child(h)
+	h.killcam.auto_process = false
+	var record := func() -> Dictionary:
+		asked.clear()
+		clock[0] += STEP
+		h.frame()
+		return h.buffer.sample(clock[0])["b"]
+	var got: Dictionary = record.call()
+	_check(got.get(71) == ["native"] and got.size() == 2, "a row rows_fn wrote is recorded (%s)" % got)
+	_check(asked == [b], "and only the place it returned is asked of state_fn")
+	h.id_of_fn = func(p: Node) -> Variant: return 1 if p == a else 2
+	got = record.call()
+	_check(got == {1: ["script"], 2: ["script"]}, "a game's own id_of_fn is asked for every body (%s)" % got)
+	h.id_of_fn = h._id_of_default
+	h.state_fn = func(p: Node) -> Array: return ["mod"] if p == a else []
+	got = record.call()
+	_check(got.values() == [["mod"]], "and so is a state_fn set later (%s)" % got)
+	h.queue_free()
+	a.queue_free()
+	b.queue_free()
 	_done()
 
 

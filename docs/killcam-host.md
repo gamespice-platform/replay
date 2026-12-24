@@ -31,6 +31,7 @@ With `cull_unseen` (on by default) a body farther than `CULL_NEAR` and outside t
 | `players_fn`, `player_for_fn` | none | the players to record, a player for an id |
 | `id_of_fn` | `p.player_id` | the id a row is stored under (int or StringName; set `no_id` to `&""` for names) |
 | `state_fn` | none | the drawn state of a body |
+| `rows_fn`, `rows_for` | unset | `(players, ids, shot) -> PackedInt32Array`: records many bodies in one call (a native kernel) and returns the places it left to `id_of_fn` and `state_fn`. Used only while `state_fn` is the callable in `rows_for` and `id_of_fn` is the default, so replacing either is never ignored (level 15) |
 | `place_body_fn`, `restore_body_fn` | none | pose a body, put it back; `touched` is the dictionary to save into, once, before the first change |
 | `pose_fn`, `apply_pose_fn` | unset | record each body's skeleton pose (`GSHumanoidFigure.pose_record`) and draw it back (`pose_apply(a, b, alpha)`) on every shown body; see below |
 | `pose_unchanged_fn` | unset | `(player) -> bool`: true when the body has changed no bone since `pose_fn` last read it, so that pose is kept again without a read; see below |

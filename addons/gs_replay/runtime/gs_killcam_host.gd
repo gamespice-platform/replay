@@ -37,6 +37,15 @@ var id_of_fn: Callable = func(p: Node) -> Variant: return p.get(&"player_id")
 ## Player node -> [feet, yaw, pitch, alive, eye height] as drawn; [] skips it. Required.
 var state_fn: Callable = Callable()
 
+## The [member state_fn] that [member rows_fn] stands in for. Set both: once a game or mod replaces [member state_fn] or
+## [member id_of_fn], the rows come from those again.
+var rows_for: Callable = Callable()
+
+## (players: Array, ids: Array, shot: Dictionary) -> PackedInt32Array, optional: records many bodies in one call. It puts
+## each player's id into [code]ids[/code] at his place and his row, unless empty, into [code]shot[/code] under that id, and
+## returns the places it left, which [member id_of_fn] and [member state_fn] record.
+var rows_fn: Callable = Callable()
+
 ## (player, feet, yaw, shown, pitch, speed, touched): poses one body. Fill `touched[player]` with what [member restore_body_fn] needs, once, before changing it.
 var place_body_fn: Callable = Callable()
 
@@ -104,6 +113,8 @@ var poses := GSKillcamBuffer.new()
 var killcam: GSKillcam = null
 var camera: Camera3D = null
 
+# What [member id_of_fn] was made as: [member rows_fn] reads the id the same way.
+var _id_of_default: Callable = id_of_fn
 var _previous_camera: Camera3D = null
 var _framing: GSKillcamFraming = null
 var _base_fov: float = 75.0
@@ -245,21 +256,20 @@ func _record() -> void:
 	var players: Array = players_fn.call()
 	var ids: Array = []
 	ids.resize(players.size())
-	var i := 0
-	for p: Node in players:
-		var id: Variant = id_of_fn.call(p)
-		ids[i] = id
-		i += 1
-		var row: Array = state_fn.call(p)
-		if not row.is_empty():
-			shot[id] = row
+	if rows_fn.is_valid() and state_fn == rows_for and id_of_fn == _id_of_default:
+		var left: PackedInt32Array = rows_fn.call(players, ids, shot)
+		for at: int in left:
+			_record_one(players[at], at, ids, shot)
+	else:
+		for at in players.size():
+			_record_one(players[at], at, ids, shot)
 	var _kept := buffer.push_frame(now, shot)
 	var hz := rules.pose_hz if rules != null else pose_hz
 	if not _again.is_empty() or not pose_fn.is_valid() or hz <= 0.0 or now - _posed_at < 1.0 / hz - 0.001:
 		return
 	var held := {}
 	var same := pose_unchanged_fn.is_valid()
-	i = -1
+	var i := -1
 	for p: Node in players:
 		i += 1
 		var id: Variant = ids[i]
@@ -277,6 +287,15 @@ func _record() -> void:
 	poses.window_seconds = buffer.window_seconds
 	if poses.push_frame(now, held):
 		_posed_at = now
+
+
+func _record_one(p: Node, at: int, ids: Array, shot: Dictionary) -> void: # perf-lint: allow untyped_array ids are whatever id_of_fn answers
+	var id: Variant = id_of_fn.call(p) # perf-lint: allow dynamic_call the host's own hook
+	ids[at] = id
+	var drawn: Variant = state_fn.call(p) # perf-lint: allow dynamic_call the host's own hook
+	var row: Array = drawn # perf-lint: allow untyped_array a row mixes types
+	if not row.is_empty():
+		shot[id] = row
 
 
 func _on_started(_kill: Dictionary) -> void:
