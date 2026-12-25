@@ -53,6 +53,7 @@ var _record_bytes: int = 0
 var _keyframes: int = 0
 var _refused: int = 0
 var _chunks: int = 0
+var _oversize_warned: bool = false
 
 
 ## Takes the chunking, keyframe, compression and size settings from [param config],
@@ -105,6 +106,7 @@ func start(p_header: GSReplayHeader, path: String = "", key: PackedByteArray = P
 	_pending_bytes = 0
 	_last_tick = -1
 	_last_keyframe_tick = -1
+	_oversize_warned = false
 	GSLog.info(CHANNEL, "recording", {
 		"game": header.game, "map": header.map, "path": path if path != "" else "(ring only)",
 	})
@@ -166,11 +168,22 @@ func keyframe(tick: int, state: Variant) -> GSResult:
 	if GSReplayFormat.contains_object(state):
 		_refused += 1
 		return GSResult.fail(GSError.CODE_INVALID, "A keyframe holds plain data only.", "tick %d" % tick)
+	var data := var_to_bytes(state)
+	if data.size() > max_record_bytes:
+		_refused += 1
+		# Waits the whole interval before the next one: [method advance] would otherwise capture
+		# and encode the state again at every tick, only to refuse it again.
+		_last_keyframe_tick = tick
+		var why := "keyframe at tick %d: %d bytes, limit %d" % [tick, data.size(), max_record_bytes]  # perf-lint: allow all refused keyframe only, once an interval
+		if not _oversize_warned:
+			_oversize_warned = true
+			GSLog.warn(CHANNEL, "keyframe over the record limit; seeking replays from the one before", {"why": why})  # perf-lint: allow all once a recording
+		return GSResult.fail(GSError.CODE_QUOTA, "A replay record is larger than the limit.", why)
 	var sealed := GSResult.success(null)
 	if not _pending.is_empty():
 		sealed = _seal()
 	var r := GSReplayRecord.new(
-		tick, GSReplayFormat.KEYFRAME_CHANNEL, var_to_bytes(state),
+		tick, GSReplayFormat.KEYFRAME_CHANNEL, data,
 		GSReplayRecord.FLAG_VARIANT | GSReplayRecord.FLAG_KEYFRAME
 	)
 	_pending.append(r)

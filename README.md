@@ -111,7 +111,7 @@ GS_REPLAY_COMPRESSION=deflate <your server> --replay-ring-seconds=300
 | `keyframe_seconds` | 10 | How often to ask the game for a keyframe. 0 turns it off. |
 | `compression` | `zstd` | `zstd`, `deflate`, `gzip`, `fastlz` or `none`. |
 | `max_file_mib` | 512 | A replay is finished cleanly at this size. 0 = unlimited. |
-| `max_record_kib` | 1024 | A single record larger than this is refused. |
+| `max_record_kib` | 1024 | A single record, keyframes included, larger than this is refused. |
 | `ring_seconds` | 60 | How much recent play is kept in memory for clips. 0 turns it off. |
 | `ring_max_mib` | 32 | Memory the clip buffer may use. |
 

@@ -71,7 +71,8 @@ func is_active() -> bool:
 ## Starts the replay of a server clip; [param info] may carry `killer`, `weapon`, `victim_id`.
 ## False when it did not start (off, already running, a bad clip).
 func play(clip: Dictionary, info: Dictionary) -> bool:
-	if kv == null:
+	# A clip arriving mid-replay must not take over the running one's killer, victim and poses.
+	if kv == null or kv.is_active():
 		return false
 	# Nothing of the world shows while the loading gate is closed, a kill view included.
 	var gate: Variant = GSRegistry.get_service(&"gs_load_gate")

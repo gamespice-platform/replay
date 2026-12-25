@@ -25,7 +25,7 @@ extends GSConfig
 ## A demo stops growing here and is finished cleanly. 0 is unbounded.
 @export_range(0, 1048576, 1) var max_file_mib: int = 512
 
-## A single record larger than this is refused. A payload that big is a bug in the game
+## A single record, keyframes included, larger than this is refused. A payload that big is a bug in the game
 ## recording it, and one would otherwise make a chunk of its own the size of a map.
 @export_range(1, 65536, 1) var max_record_kib: int = 1024
 

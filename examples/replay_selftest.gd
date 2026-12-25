@@ -5,7 +5,7 @@ extends "res://examples/selftest/replay_base.gd"
 ## Files go under [code]user://gs_replay_selftest[/code], emptied first.
 
 const SECTIONS := 12
-const CHECKS := 114
+const CHECKS := 116
 
 
 func _ready() -> void:
@@ -687,6 +687,23 @@ func _test_limits() -> void:
 	var size := FileAccess.get_file_as_bytes(path).size()
 	var f := GSReplayFile.new()
 	_check(f.open(path).ok and f.complete and size <= 4096, "and what is on disk is complete, verified and inside the limit (%d bytes)" % size)
+
+	var keyed := _new_recorder(4, 10)
+	keyed.max_record_bytes = 64
+	var asked: Array[int] = []
+	keyed.keyframe_fn = func(tick: int) -> Variant:
+		asked.append(tick)
+		return big
+	keyed.start(_header(), DIR.path_join("big_keyframe.dreplay"))
+	var codes: Array[String] = []
+	for t in range(0, 25):
+		var advanced := keyed.advance(t)
+		if not advanced.ok:
+			codes.append(advanced.code())
+	_check(codes == [GSError.CODE_QUOTA, GSError.CODE_QUOTA, GSError.CODE_QUOTA] and keyed.describe()["keyframes"] == 0,
+		"a keyframe over the size limit is refused like any record (%s)" % [codes])
+	_check(asked == [0, 10, 20], "and the state is next asked for an interval later, not at every tick (%s)" % [asked])
+	keyed.stop()
 	_done()
 
 

@@ -4,7 +4,7 @@ extends Node
 ## victim plays slowed at the kill, Space skips and respawns, and the cvars drive all of it.
 
 const SECTIONS := 12
-const CHECKS := 104
+const CHECKS := 105
 const STEP := 1.0 / 60.0
 
 var _passed := 0
@@ -391,6 +391,10 @@ func _test_client() -> void:
 	_check(view.play(_clip(rules), {"killer": "Two"}), "a clip starts")
 	view.kv.advance(0.5)
 	view.kv.advance(0.5)
+	var running: Dictionary = view.describe()
+	var late: Dictionary = _clip(rules).duplicate()
+	late["killer"] = 9
+	_check(not view.play(late, {"victim_id": 7}) and view.describe() == running, "a second clip mid-replay is refused and leaves the running one alone (%s)" % [view.describe()])
 	_check(view.camera.current and not hud.visible and view.crosshair.visible, "its camera is current, the HUD hidden, the crosshair drawn")
 	_check(stage.restores == 0, "the stage's bodies stay posed while the replay runs (restored 0 times)")
 	view.kv.killcam.skip()
