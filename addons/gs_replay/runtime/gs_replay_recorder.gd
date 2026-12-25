@@ -97,6 +97,9 @@ func start(p_header: GSReplayHeader, path: String = "", key: PackedByteArray = P
 		if not opened.ok:
 			return opened.wrap("Could not start recording.")
 		writer = w
+	# What the ring held belongs to the previous recording: its ticks and map are not these.
+	if ring != null:
+		ring.clear()
 	_recording = true
 	_pending.clear()
 	_pending_bytes = 0

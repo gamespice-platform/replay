@@ -5,7 +5,7 @@ extends "res://examples/selftest/replay_base.gd"
 ## Files go under [code]user://gs_replay_selftest[/code], emptied first.
 
 const SECTIONS := 12
-const CHECKS := 112
+const CHECKS := 114
 
 
 func _ready() -> void:
@@ -491,6 +491,15 @@ func _test_ring() -> void:
 	rec2.flush()
 	_check(tight.bytes_held() <= 3000 and tight.chunk_count() >= 1, "a ring over its bytes drops the oldest (%d bytes held)" % tight.bytes_held())
 	_check(tight.last_tick() == 1999, "and keeps the newest")
+
+	# A new recording (next match, ticks from 0 again) must not clip the last one's chunks.
+	rec2.stop()
+	rec2.start(_header())
+	_check(tight.chunk_count() == 0, "a new recording starts with an empty ring")
+	rec2.advance(0)
+	rec2.record(0, &"blob", PackedByteArray([1]))
+	rec2.flush()
+	_check(tight.first_tick() == 0 and tight.last_tick() == 0, "and holds only the new one's ticks")
 	_done()
 
 
