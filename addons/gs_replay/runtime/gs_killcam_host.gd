@@ -79,6 +79,17 @@ var unchanged_for: Callable = Callable()
 ## [member pose_unchanged_fn] and [member pose_fn] record.
 var poses_fn: Callable = Callable()
 
+## The [member place_body_fn], [member apply_pose_fn] and [member event_fn] that [member draw_fn] stands in for. Set all
+## three: once a game or mod replaces any of them, every body is drawn by those again.
+var place_for: Callable = Callable()
+var apply_for: Callable = Callable()
+var event_for: Callable = Callable()
+
+## (host, drawn, cull view, left) -> int, optional: draws the sample's bodies in one call; returns how many were out of
+## view, or -1 when it drew none. What it leaves goes into [code]left[/code]: id -> true for a body to place, pose and
+## tell (the killer and the victim always are), false for one that only needs its event.
+var draw_fn: Callable = Callable()
+
 ## (player, touched[player]): puts back what [member place_body_fn] saved.
 var restore_body_fn: Callable = Callable()
 
@@ -137,6 +148,8 @@ var _last_poses: Dictionary = {}
 var poses_read: int = 0
 var poses_kept: int = 0
 # The last [method pose] call, redrawn by [method frame] over whatever the game's presentation drew since.
+## What [member draw_fn] left of the last sample.
+var _left: Dictionary = {} # perf-lint: allow untyped_array ids are whatever id_of_fn answers
 var _again: Array = []
 # Process frame of the last [method repose], and of the last [method pose] made after it in the same frame by
 # something else (a replay's own frame_drawn): one seen last frame means the redraw would be drawn over again.
@@ -375,12 +388,16 @@ func pose(s: Dictionary, killer_id: Variant, victim_id: Variant) -> Dictionary:
 	var drawn_alpha := float(drawn.get("alpha", 0.0))
 	var half := alpha >= 0.5
 	var cull := _cull_view() if cull_unseen and not first and not drawn_a.is_empty() else []
-	for id: Variant in b:
+	var by_script := _draw_in_one(drawn, cull)
+	for id: Variant in b if by_script else _left:
 		var p := _cached_player(id)
 		if p == null:
 			continue
 		var rb: Array = b[id]
 		var ra: Array = a.get(id, rb)
+		if not by_script and not _left[id]:
+			_event(p, ra, rb, alpha, false)
+			continue
 		var feet: Vector3 = (ra[0] as Vector3).lerp(rb[0], alpha)
 		var yaw := rad_to_deg(lerp_angle(deg_to_rad(ra[1]), deg_to_rad(rb[1]), alpha))
 		var pitch := lerpf(ra[2], rb[2], alpha)
@@ -405,6 +422,17 @@ func pose(s: Dictionary, killer_id: Variant, victim_id: Variant) -> Dictionary:
 					_apply_pose(p, id, drawn_a, drawn_b, drawn_alpha)
 			_event(p, ra, rb, alpha, id == victim_id)
 	return out
+
+
+## Runs [member draw_fn] while the callables it stands in for are the ones set. True when every body is still to draw;
+## false when only those in [member _left] are.
+func _draw_in_one(drawn: Dictionary, cull: Array) -> bool: # perf-lint: allow untyped_array the view pose() already made
+	if not draw_fn.is_valid() or place_body_fn != place_for or apply_pose_fn != apply_for or event_fn != event_for:
+		return true
+	_left.clear()
+	var culled := int(draw_fn.call(self, drawn, cull, _left)) # perf-lint: allow dynamic_call one hook a frame, not one a body
+	poses_culled += maxi(culled, 0)
+	return culled < 0
 
 
 func _cached_player(id: Variant) -> Node:

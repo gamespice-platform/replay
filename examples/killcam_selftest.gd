@@ -3,8 +3,8 @@ extends Node
 ## GSKillcamBuffer and GSKillcam: the rewind picks the right frames, the kill is kept, the
 ## replay is slowed at the kill and bounded, a skip or a disabled killcam ends it at once.
 
-const SECTIONS := 12
-const CHECKS := 86
+const SECTIONS := 13
+const CHECKS := 90
 const STEP := 1.0 / 60.0
 
 var _passed := 0
@@ -25,6 +25,7 @@ func _ready() -> void:
 	_test_rows_fn()
 	_test_pose_unchanged()
 	_test_poses_fn()
+	_test_draw_fn()
 	await _test_repose()
 	_test_cull()
 
@@ -537,6 +538,55 @@ func _test_poses_fn() -> void:
 	h.queue_free()
 	a.queue_free()
 	b.queue_free()
+	_done()
+
+
+func _test_draw_fn() -> void:
+	_section("GSKillcamHost draws bodies through draw_fn, unless a hook it stands in for was replaced")
+	var bodies: Array = []
+	for i in 4:
+		bodies.append(FakeBody.new())
+		add_child(bodies[i])
+	var placed: Array = []
+	var told: Array = []
+	var h := GSKillcamHost.new()
+	h.no_id = -1
+	h.players_fn = func() -> Array: return bodies
+	h.id_of_fn = func(p: Node) -> Variant: return bodies.find(p)
+	h.player_for_fn = func(id: int) -> Variant: return bodies[id]
+	h.place_body_fn = func(p: Node3D, _f: Vector3, _y: float, _shown: bool, _pi: float, _sp: float, _touched: Dictionary) -> void:
+		placed.append(bodies.find(p))
+	h.apply_pose_fn = func(_p: Node, _a: PackedFloat32Array, _b: PackedFloat32Array, _alpha: float) -> void: pass
+	h.event_fn = func(p: Node, _ra: Array, _rb: Array, _alpha: float, _is_victim: bool) -> void: told.append(bodies.find(p))
+	h.place_for = h.place_body_fn
+	h.apply_for = h.apply_pose_fn
+	h.event_for = h.event_fn
+	var answer := [2]
+	h.draw_fn = func(_h: Object, _drawn: Dictionary, _cull: Array, left: Dictionary) -> int:
+		if answer[0] >= 0:
+			left.merge({0: true, 1: true, 2: false})
+		return answer[0]
+	add_child(h)
+	h.killcam.auto_process = false
+	var row := [Vector3.ZERO, 0.0, 0.0, true, 1.6]
+	var rows := {0: row, 1: row, 2: row, 3: row}
+	var pose := func() -> void:
+		placed.clear()
+		told.clear()
+		h.pose({"a": rows, "b": rows, "alpha": 0.5}, 0, 1)
+	pose.call()
+	_check(placed == [0, 1] and told == [0, 1, 2], "only the bodies it left are placed, and the ones left an event told (%s, %s)" % [placed, told])
+	_check(h.poses_culled == 2, "the bodies it found out of view are counted (%d)" % h.poses_culled)
+	answer[0] = -1
+	pose.call()
+	_check(placed == [0, 1, 2, 3] and told == placed, "a draw_fn that drew none leaves every body")
+	answer[0] = 2
+	h.event_fn = func(p: Node, _ra: Array, _rb: Array, _alpha: float, _is_victim: bool) -> void: told.append(bodies.find(p))
+	pose.call()
+	_check(placed == [0, 1, 2, 3] and told == placed, "and so does an event_fn set later")
+	h.queue_free()
+	for b: Node in bodies:
+		b.queue_free()
 	_done()
 
 

@@ -10,5 +10,6 @@ extends RefCounted
 # 14: GSKillcamHost.winner (the final killcam is the winner's kill), GSKillcamBuffer.last_event(kind, field, value).
 # 15: GSKillcamHost.rows_fn / rows_for (many bodies' rows in one call).
 # 16: GSKillcamHost.poses_fn / poses_for / unchanged_for (many bodies' poses in one call).
-const LEVEL := 16
+# 17: GSKillcamHost.draw_fn / place_for / apply_for / event_for (many bodies drawn in one call).
+const LEVEL := 17
 const OLDEST := 1
