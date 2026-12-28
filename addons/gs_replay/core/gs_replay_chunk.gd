@@ -25,41 +25,19 @@ func starts_with_keyframe() -> bool:
 ## Encodes and compresses [param records] (tick order, non-empty) into a chunk.
 ## Stored raw when compression does not shrink it (tiny random payloads can grow).
 static func build(records: Array[GSReplayRecord], compression_mode: int) -> GSReplayChunk:
+	return from_parts(ClassDB.class_call_static(&"GSSimReplayLog", &"encode", records, compression_mode))
+
+
+## A chunk from [code]GSSimReplayLog[/code]'s parts.
+static func from_parts(parts: Array) -> GSReplayChunk:
 	var c := GSReplayChunk.new()
-	c.first_tick = records[0].tick
-	c.last_tick = records[records.size() - 1].tick
-	c.count = records.size()
-	if records[0].is_keyframe():
-		c.flags |= GSReplayFormat.CHUNK_KEYFRAME
-
-	var names: Array[StringName] = []
-	var index_of: Dictionary = {}
-	for r in records:
-		if not index_of.has(r.channel):
-			index_of[r.channel] = names.size()
-			names.append(r.channel)
-
-	var b := StreamPeerBuffer.new()
-	b.put_u16(names.size())
-	for n in names:
-		b.put_utf8_string(String(n))
-	for r in records:
-		b.put_u32(r.tick - c.first_tick)
-		b.put_u16(int(index_of[r.channel]))
-		b.put_u8(r.flags)
-		b.put_u32(r.data.size())
-		if not r.data.is_empty():
-			b.put_data(r.data)
-
-	var raw := b.data_array
-	c.raw_size = raw.size()
-	c.compression = GSReplayFormat.COMPRESSION_NONE
-	c.stored = raw
-	if compression_mode != GSReplayFormat.COMPRESSION_NONE and not raw.is_empty():
-		var packed := raw.compress(compression_mode)
-		if not packed.is_empty() and packed.size() < raw.size():
-			c.compression = compression_mode
-			c.stored = packed
+	c.first_tick = parts[0]
+	c.last_tick = parts[1]
+	c.count = parts[2]
+	c.flags = parts[3]
+	c.compression = parts[4]
+	c.raw_size = parts[5]
+	c.stored = parts[6]
 	return c
 
 
@@ -134,52 +112,15 @@ func decode_records(max_raw_bytes: int) -> GSResult:
 			"chunk %d: mode %d" % [seq, compression]
 		)
 
-	var raw := stored
-	if compression != GSReplayFormat.COMPRESSION_NONE:
-		raw = stored.decompress(raw_size, compression)
-	if raw.size() != raw_size:
-		return GSResult.fail(
-			GSError.CODE_PARSE,
-			"A chunk did not decompress to the size it declared.",
-			"chunk %d: %d of %d bytes" % [seq, raw.size(), raw_size]
-		)
-
-	var b := StreamPeerBuffer.new()
-	b.data_array = raw
-	if b.get_available_bytes() < 2:
-		return _malformed("no channel table")
-	var name_count := b.get_u16()
-	var names: Array[StringName] = []
-	for i in range(name_count):
-		if b.get_available_bytes() < 4:
-			return _malformed("channel table cut short")
-		var length := b.get_u32()
-		if length > b.get_available_bytes():
-			return _malformed("channel name longer than the chunk")
-		var name_bytes: PackedByteArray = b.get_data(length)[1]
-		names.append(StringName(name_bytes.get_string_from_utf8()))
-
+	if not ClassDB.class_exists(&"GSSimReplayLog"):
+		return GSResult.fail(GSError.CODE_STATE, "GameSpice Sim is not loaded, so a replay cannot be read.")
+	var decoded: Variant = ClassDB.class_call_static(
+		&"GSSimReplayLog", &"decode", stored, compression, raw_size, count, first_tick, GSReplayRecord)
+	if decoded is String:
+		return GSResult.fail(GSError.CODE_PARSE, "A chunk's records are malformed.", "chunk %d: %s" % [seq, decoded])
 	var out: Array[GSReplayRecord] = []
-	for i in range(count):
-		if b.get_available_bytes() < 11:
-			return _malformed("record %d cut short" % i)
-		var delta := b.get_u32()
-		var channel_index := b.get_u16()
-		var record_flags := b.get_u8()
-		var size := b.get_u32()
-		if channel_index >= names.size():
-			return _malformed("record %d names channel %d of %d" % [i, channel_index, names.size()])
-		if size > b.get_available_bytes():
-			return _malformed("record %d is longer than the chunk" % i)
-		var data := PackedByteArray()
-		if size > 0:
-			data = b.get_data(size)[1]
-		out.append(GSReplayRecord.new(first_tick + delta, names[channel_index], data, record_flags))
+	out.assign(decoded)
 	return GSResult.success(out)
-
-
-func _malformed(what: String) -> GSResult:
-	return GSResult.fail(GSError.CODE_PARSE, "A chunk's records are malformed.", "chunk %d: %s" % [seq, what])
 
 
 ## Bytes this chunk occupies in a file or in memory.

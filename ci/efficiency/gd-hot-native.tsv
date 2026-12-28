@@ -142,7 +142,6 @@ addons/gs_replay/runtime/gs_replay_player.gd::set_channels::hot_gdscript	3
 addons/gs_replay/runtime/gs_replay_player.gd::set_speed::hot_gdscript	7
 addons/gs_replay/runtime/gs_replay_player.gd::speed::hot_gdscript	1
 addons/gs_replay/runtime/gs_replay_player.gd::step_ticks::hot_gdscript	8
-addons/gs_replay/runtime/gs_replay_recorder.gd::_append::hot_gdscript	25
 addons/gs_replay/runtime/gs_replay_recorder.gd::_refuse_backwards::hot_gdscript	6
 addons/gs_replay/runtime/gs_replay_recorder.gd::_seal::hot_gdscript	21
 addons/gs_replay/runtime/gs_replay_recorder.gd::advance::hot_gdscript	14

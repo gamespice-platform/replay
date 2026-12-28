@@ -7,6 +7,13 @@ extends RefCounted
 
 const CHANNEL := "replay"
 
+## What [code]GSSimReplayLog[/code]'s calls answer.
+const _SEALED := 1
+const _BAD_CHANNEL := 2
+const _BACKWARDS := 3
+const _TOO_BIG := 4
+const _HOLDS_OBJECT := 5
+
 ## A chunk was sealed. Emitted for the file and the ring alike.
 signal chunk_sealed(chunk: GSReplayChunk)
 
@@ -44,12 +51,9 @@ var writer: GSReplayWriter = null
 
 var _key: PackedByteArray = PackedByteArray()
 var _recording: bool = false
-var _pending: Array[GSReplayRecord] = []
-var _pending_bytes: int = 0
-var _last_tick: int = -1
+## The unsealed records, their encoding and the tick order.
+var _log: RefCounted = GSNativeHooks.make(&"GSSimReplayLog", "nothing is recorded to a replay")
 var _last_keyframe_tick: int = -1
-var _records: int = 0
-var _record_bytes: int = 0
 var _keyframes: int = 0
 var _refused: int = 0
 var _chunks: int = 0
@@ -83,6 +87,8 @@ func configure(config: GSReplayConfig, tick_rate: int) -> GSResult:
 func start(p_header: GSReplayHeader, path: String = "", key: PackedByteArray = PackedByteArray()) -> GSResult:
 	if _recording:
 		return GSResult.fail(GSError.CODE_STATE, "Already recording.")
+	if _log == null:
+		return GSResult.fail(GSError.CODE_STATE, "GameSpice Sim is not loaded, so nothing can be recorded.")
 	var valid := p_header.validate()
 	if not valid.ok:
 		return valid
@@ -102,9 +108,7 @@ func start(p_header: GSReplayHeader, path: String = "", key: PackedByteArray = P
 	if ring != null:
 		ring.clear()
 	_recording = true
-	_pending.clear()
-	_pending_bytes = 0
-	_last_tick = -1
+	_log.call(&"clear")
 	_last_keyframe_tick = -1
 	_oversize_warned = false
 	GSLog.info(CHANNEL, "recording", {
@@ -126,11 +130,10 @@ func is_recording_to_file() -> bool:
 func advance(tick: int) -> GSResult:
 	if not _recording:
 		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
-	if tick < _last_tick:
+	var status: int = _log.call(&"advance", tick, chunk_ticks, compression)
+	if status == _BACKWARDS:
 		return _refuse_backwards(tick)
-	var sealed := GSResult.success(null)
-	if not _pending.is_empty() and tick - _pending[0].tick >= chunk_ticks:
-		sealed = _seal()
+	var sealed := _deliver() if status == _SEALED else GSResult.success(null)
 	if keyframe_fn.is_valid() and keyframe_interval_ticks > 0 \
 			and (_last_keyframe_tick < 0 or tick - _last_keyframe_tick >= keyframe_interval_ticks):
 		var state: Variant = keyframe_fn.call(tick)
@@ -142,20 +145,17 @@ func advance(tick: int) -> GSResult:
 
 ## Records opaque bytes. The cheapest path, and the one a netcode snapshot takes.
 func record(tick: int, channel: StringName, data: PackedByteArray) -> GSResult:
-	return _append(GSReplayRecord.new(tick, channel, data, 0))
+	if not _recording:
+		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
+	return _taken(_log.call(&"record", tick, channel, data, _limits(), compression), tick, channel)
 
 
 ## Records a plain-data Variant — a Dictionary, an Array, numbers, strings, vectors.
 ## Objects are refused: see [method GSReplayFormat.contains_object].
 func record_value(tick: int, channel: StringName, value: Variant) -> GSResult:
-	if GSReplayFormat.contains_object(value):
-		_refused += 1
-		return GSResult.fail(
-			GSError.CODE_INVALID,
-			"A replay record holds plain data only.",
-			"channel %s at tick %d carried an object" % [channel, tick]
-		)
-	return _append(GSReplayRecord.new(tick, channel, var_to_bytes(value), GSReplayRecord.FLAG_VARIANT))
+	if not _recording:
+		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
+	return _taken(_log.call(&"record_value", tick, channel, value, _limits(), compression), tick, channel)
 
 
 ## Records the whole state at [param tick] — the state after every record so far. Seals
@@ -163,63 +163,56 @@ func record_value(tick: int, channel: StringName, value: Variant) -> GSResult:
 func keyframe(tick: int, state: Variant) -> GSResult:
 	if not _recording:
 		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
-	if tick < _last_tick:
+	var status: int = _log.call(&"keyframe", tick, state, max_record_bytes, compression)
+	if status == _BACKWARDS:
 		return _refuse_backwards(tick)
-	if GSReplayFormat.contains_object(state):
+	if status == _HOLDS_OBJECT:
 		_refused += 1
 		return GSResult.fail(GSError.CODE_INVALID, "A keyframe holds plain data only.", "tick %d" % tick)
-	var data := var_to_bytes(state)
-	if data.size() > max_record_bytes:
+	if status == _TOO_BIG:
 		_refused += 1
 		# Waits the whole interval before the next one: [method advance] would otherwise capture
 		# and encode the state again at every tick, only to refuse it again.
 		_last_keyframe_tick = tick
-		var why := "keyframe at tick %d: %d bytes, limit %d" % [tick, data.size(), max_record_bytes]  # perf-lint: allow all refused keyframe only, once an interval
+		var why := "keyframe at tick %d: over the limit of %d bytes" % [tick, max_record_bytes]  # perf-lint: allow all refused keyframe only, once an interval
 		if not _oversize_warned:
 			_oversize_warned = true
 			GSLog.warn(CHANNEL, "keyframe over the record limit; seeking replays from the one before", {"why": why})  # perf-lint: allow all once a recording
 		return GSResult.fail(GSError.CODE_QUOTA, "A replay record is larger than the limit.", why)
-	var sealed := GSResult.success(null)
-	if not _pending.is_empty():
-		sealed = _seal()
-	var r := GSReplayRecord.new(
-		tick, GSReplayFormat.KEYFRAME_CHANNEL, data,
-		GSReplayRecord.FLAG_VARIANT | GSReplayRecord.FLAG_KEYFRAME
-	)
-	_pending.append(r)
-	_pending_bytes += r.data.size()
-	_last_tick = tick
 	_last_keyframe_tick = tick
 	_keyframes += 1
-	return sealed
+	return _deliver() if status == _SEALED else GSResult.success(null)
 
 
-func _append(r: GSReplayRecord) -> GSResult:
-	if not _recording:
-		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
-	if r.channel == &"" or r.channel == GSReplayFormat.KEYFRAME_CHANNEL:
-		_refused += 1
-		return GSResult.fail(GSError.CODE_INVALID, "That channel name is not available.", "'%s'" % r.channel)
-	if r.tick < _last_tick:
-		return _refuse_backwards(r.tick)
-	if r.data.size() > max_record_bytes:
-		_refused += 1
-		return GSResult.fail(
-			GSError.CODE_QUOTA,
-			"A replay record is larger than the limit.",
-			"channel %s at tick %d: %d bytes, limit %d" % [r.channel, r.tick, r.data.size(), max_record_bytes]
-		)
-	var sealed := GSResult.success(null)
-	if not _pending.is_empty() and (
-		r.tick - _pending[0].tick >= chunk_ticks or _pending_bytes + r.data.size() > chunk_bytes
-	):
-		sealed = _seal()
-	_pending.append(r)
-	_pending_bytes += r.data.size()
-	_last_tick = r.tick
-	_records += 1
-	_record_bytes += r.data.size()
-	return sealed
+func _limits() -> Vector3i:
+	return Vector3i(chunk_ticks, chunk_bytes, max_record_bytes)
+
+
+## What a record call's status means to the caller.
+func _taken(status: int, tick: int, channel: StringName) -> GSResult:
+	match status:
+		_SEALED:
+			return _deliver()
+		_BAD_CHANNEL:
+			_refused += 1
+			return GSResult.fail(GSError.CODE_INVALID, "That channel name is not available.", "'%s'" % channel)
+		_BACKWARDS:
+			return _refuse_backwards(tick)
+		_TOO_BIG:
+			_refused += 1
+			return GSResult.fail(
+				GSError.CODE_QUOTA,
+				"A replay record is larger than the limit.",
+				"channel %s at tick %d: limit %d" % [channel, tick, max_record_bytes]
+			)
+		_HOLDS_OBJECT:
+			_refused += 1
+			return GSResult.fail(
+				GSError.CODE_INVALID,
+				"A replay record holds plain data only.",
+				"channel %s at tick %d carried an object" % [channel, tick]
+			)
+	return GSResult.success(null)
 
 
 func _refuse_backwards(tick: int) -> GSResult:
@@ -229,17 +222,16 @@ func _refuse_backwards(tick: int) -> GSResult:
 	return GSResult.fail(
 		GSError.CODE_INVALID,
 		"Replay ticks only move forward.",
-		"tick %d after %d" % [tick, _last_tick]
+		"tick %d after %d" % [tick, _log.call(&"last_tick")]
 	)
 
 
-## Seals the pending records into a chunk and hands it to the file and the ring.
-func _seal() -> GSResult:
-	if _pending.is_empty():
+## Hands a freshly sealed chunk to the file and the ring.
+func _deliver() -> GSResult:
+	var parts: Array = _log.call(&"take_chunk")
+	if parts.is_empty():
 		return GSResult.success(null)
-	var chunk := GSReplayChunk.build(_pending, compression)
-	_pending.clear()
-	_pending_bytes = 0
+	var chunk := GSReplayChunk.from_parts(parts)
 	_chunks += 1
 
 	var result := GSResult.success(chunk)
@@ -259,6 +251,12 @@ func _seal() -> GSResult:
 		ring.push(chunk)
 	chunk_sealed.emit(chunk)
 	return result
+
+
+func _seal() -> GSResult:
+	if _log == null or not _log.call(&"seal", compression):
+		return GSResult.success(null)
+	return _deliver()
 
 
 ## Seals whatever is pending now. A host about to do something risky can call this so a
@@ -281,7 +279,7 @@ func stop() -> GSResult:
 			return done
 		evidence = done.value
 	GSLog.info(CHANNEL, "recording stopped", {
-		"records": _records, "keyframes": _keyframes, "chunks": _chunks, "refused": _refused,
+		"records": _totals().x, "keyframes": _keyframes, "chunks": _chunks, "refused": _refused,
 	})
 	if not sealed.ok and sealed.code() != GSError.CODE_QUOTA:
 		return sealed
@@ -300,17 +298,21 @@ func save_clip(path: String, seconds: float = 0.0, key: PackedByteArray = Packed
 	return ring.save(path, header, seconds, key if not key.is_empty() else _key)
 
 
+func _totals() -> Vector2i:
+	return _log.call(&"totals") if _log != null else Vector2i.ZERO
+
+
 func describe() -> Dictionary:
 	return {
 		"recording": _recording,
 		"to_file": is_recording_to_file(),
-		"records": _records,
-		"record_bytes": _record_bytes,
+		"records": _totals().x,
+		"record_bytes": _totals().y,
 		"keyframes": _keyframes,
 		"chunks": _chunks,
 		"refused": _refused,
-		"pending": _pending.size(),
-		"last_tick": _last_tick,
+		"pending": _log.call(&"pending_count") if _log != null else 0,
+		"last_tick": _log.call(&"last_tick") if _log != null else -1,
 	}
 
 
@@ -319,7 +321,7 @@ func describe_lines() -> PackedStringArray:
 	var lines := PackedStringArray([
 		"replay recorder: %s, %d record(s) in %d chunk(s), %d keyframe(s), %d refused, last tick %d" % [
 			"recording" if _recording else "stopped", d["records"], d["chunks"],
-			d["keyframes"], d["refused"], _last_tick,
+			d["keyframes"], d["refused"], d["last_tick"],
 		],
 	])
 	if writer != null:

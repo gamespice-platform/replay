@@ -4,10 +4,7 @@ addons/gs_replay/bridge/gs_replay_net_tap.gd::_tick::dynamic_call	3
 addons/gs_replay/core/gs_killview_rules.gd::bind_cvars::untyped_array	2
 addons/gs_replay/core/gs_killview_rules.gd::cvar_specs::untyped_array	1
 addons/gs_replay/core/gs_killview_rules.gd::describe::untyped_array	1
-addons/gs_replay/core/gs_replay_chunk.gd::build::untyped_array	1
 addons/gs_replay/core/gs_replay_chunk.gd::compute_hash::alloc	1
-addons/gs_replay/core/gs_replay_chunk.gd::decode_records::alloc	3
-addons/gs_replay/core/gs_replay_chunk.gd::decode_records::string_build	6
 addons/gs_replay/core/gs_replay_chunk.gd::describe::untyped_array	1
 addons/gs_replay/core/gs_replay_chunk.gd::parse_prefix::alloc	1
 addons/gs_replay/core/gs_replay_format.gd::plain::alloc	2
