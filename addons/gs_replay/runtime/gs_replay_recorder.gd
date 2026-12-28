@@ -8,11 +8,6 @@ extends RefCounted
 const CHANNEL := "replay"
 
 ## What [code]GSSimReplayLog[/code]'s calls answer.
-const _SEALED := 1
-const _BAD_CHANNEL := 2
-const _BACKWARDS := 3
-const _TOO_BIG := 4
-const _HOLDS_OBJECT := 5
 
 ## A chunk was sealed. Emitted for the file and the ring alike.
 signal chunk_sealed(chunk: GSReplayChunk)
@@ -53,6 +48,8 @@ var _key: PackedByteArray = PackedByteArray()
 var _recording: bool = false
 ## The unsealed records, their encoding and the tick order.
 var _log: RefCounted = GSNativeHooks.make(&"GSSimReplayLog", "nothing is recorded to a replay")
+## Records into [member _log] and delivers its sealed chunks (gs-sim's [code]GSSimReplayGlue[/code]).
+var _glue: RefCounted = GSNativeHooks.make(&"GSSimReplayGlue", "nothing is recorded to a replay")
 var _last_keyframe_tick: int = -1
 var _keyframes: int = 0
 var _refused: int = 0
@@ -80,6 +77,12 @@ func configure(config: GSReplayConfig, tick_rate: int) -> GSResult:
 	else:
 		ring = null
 	return GSResult.success(self)
+
+
+func _init() -> void:
+	if _glue != null:
+		_glue.serve(self, GSResult, GSReplayChunk, GSLog.warn,
+			Vector3i(GSError.CODE_STATE, GSError.CODE_INVALID, GSError.CODE_QUOTA))
 
 
 ## Begins recording. [param path] empty records to the ring only, which is how a server
@@ -127,136 +130,40 @@ func is_recording_to_file() -> bool:
 
 ## Call at the top of every server tick, before anything of that tick is recorded. Seals a
 ## chunk that has run long and takes an automatic keyframe when one is due.
+# native-twin: GSSimReplayGlue.advance
 func advance(tick: int) -> GSResult:
-	if not _recording:
-		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
-	var status: int = _log.call(&"advance", tick, chunk_ticks, compression)
-	if status == _BACKWARDS:
-		return _refuse_backwards(tick)
-	var sealed := _deliver() if status == _SEALED else GSResult.success(null)
-	if keyframe_fn.is_valid() and keyframe_interval_ticks > 0 \
-			and (_last_keyframe_tick < 0 or tick - _last_keyframe_tick >= keyframe_interval_ticks):
-		var state: Variant = keyframe_fn.call(tick)
-		var kf := keyframe(tick, state)
-		if not kf.ok:
-			return kf
-	return sealed
+	return _glue.advance(tick)
 
 
 ## Records opaque bytes. The cheapest path, and the one a netcode snapshot takes.
+# native-twin: GSSimReplayGlue.record
 func record(tick: int, channel: StringName, data: PackedByteArray) -> GSResult:
-	if not _recording:
-		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
-	return _taken(_log.call(&"record", tick, channel, data, _limits(), compression), tick, channel)
+	return _glue.record(tick, channel, data)
 
 
 ## Records a plain-data Variant — a Dictionary, an Array, numbers, strings, vectors.
 ## Objects are refused: see [method GSReplayFormat.contains_object].
+# native-twin: GSSimReplayGlue.record_value
 func record_value(tick: int, channel: StringName, value: Variant) -> GSResult:
-	if not _recording:
-		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
-	return _taken(_log.call(&"record_value", tick, channel, value, _limits(), compression), tick, channel)
+	return _glue.record_value(tick, channel, value)
 
 
 ## Records the whole state at [param tick] — the state after every record so far. Seals
 ## the current chunk and begins the next with it, which is what makes it seekable.
+# native-twin: GSSimReplayGlue.keyframe
 func keyframe(tick: int, state: Variant) -> GSResult:
-	if not _recording:
-		return GSResult.fail(GSError.CODE_STATE, "Not recording.")
-	var status: int = _log.call(&"keyframe", tick, state, max_record_bytes, compression)
-	if status == _BACKWARDS:
-		return _refuse_backwards(tick)
-	if status == _HOLDS_OBJECT:
-		_refused += 1
-		return GSResult.fail(GSError.CODE_INVALID, "A keyframe holds plain data only.", "tick %d" % tick)
-	if status == _TOO_BIG:
-		_refused += 1
-		# Waits the whole interval before the next one: [method advance] would otherwise capture
-		# and encode the state again at every tick, only to refuse it again.
-		_last_keyframe_tick = tick
-		var why := "keyframe at tick %d: over the limit of %d bytes" % [tick, max_record_bytes]  # perf-lint: allow all refused keyframe only, once an interval
-		if not _oversize_warned:
-			_oversize_warned = true
-			GSLog.warn(CHANNEL, "keyframe over the record limit; seeking replays from the one before", {"why": why})  # perf-lint: allow all once a recording
-		return GSResult.fail(GSError.CODE_QUOTA, "A replay record is larger than the limit.", why)
-	_last_keyframe_tick = tick
-	_keyframes += 1
-	return _deliver() if status == _SEALED else GSResult.success(null)
-
-
-func _limits() -> Vector3i:
-	return Vector3i(chunk_ticks, chunk_bytes, max_record_bytes)
+	return _glue.keyframe(tick, state)
 
 
 ## What a record call's status means to the caller.
+# native-twin: GSSimReplayGlue.taken
 func _taken(status: int, tick: int, channel: StringName) -> GSResult:
-	match status:
-		_SEALED:
-			return _deliver()
-		_BAD_CHANNEL:
-			_refused += 1
-			return GSResult.fail(GSError.CODE_INVALID, "That channel name is not available.", "'%s'" % channel)
-		_BACKWARDS:
-			return _refuse_backwards(tick)
-		_TOO_BIG:
-			_refused += 1
-			return GSResult.fail(
-				GSError.CODE_QUOTA,
-				"A replay record is larger than the limit.",
-				"channel %s at tick %d: limit %d" % [channel, tick, max_record_bytes]
-			)
-		_HOLDS_OBJECT:
-			_refused += 1
-			return GSResult.fail(
-				GSError.CODE_INVALID,
-				"A replay record holds plain data only.",
-				"channel %s at tick %d carried an object" % [channel, tick]
-			)
-	return GSResult.success(null)
+	return _glue.taken(status, tick, channel)
 
 
-func _refuse_backwards(tick: int) -> GSResult:
-	_refused += 1
-	# Refused rather than sorted in: every seek and every chunk boundary assumes the stream
-	# only moves forward, and a record that arrives late is a bug in the caller's tick.
-	return GSResult.fail(
-		GSError.CODE_INVALID,
-		"Replay ticks only move forward.",
-		"tick %d after %d" % [tick, _log.call(&"last_tick")]
-	)
-
-
-## Hands a freshly sealed chunk to the file and the ring.
-func _deliver() -> GSResult:
-	var parts: Array = _log.call(&"take_chunk")
-	if parts.is_empty():
-		return GSResult.success(null)
-	var chunk := GSReplayChunk.from_parts(parts)
-	_chunks += 1
-
-	var result := GSResult.success(chunk)
-	if writer != null and writer.is_open():
-		var wrote := writer.write_chunk(chunk)
-		if not wrote.ok:
-			# Finish what is there so the file on disk is complete and verifiable rather than
-			# a truncated one that reads like a crash.
-			var finished := writer.finish()
-			GSLog.warn(CHANNEL, "replay file stopped", {
-				"path": writer.path, "why": str(wrote.error),
-				"finished": finished.ok,
-			})
-			file_stopped.emit(wrote)
-			result = wrote
-	if ring != null:
-		ring.push(chunk)
-	chunk_sealed.emit(chunk)
-	return result
-
-
+# native-twin: GSSimReplayGlue.seal
 func _seal() -> GSResult:
-	if _log == null or not _log.call(&"seal", compression):
-		return GSResult.success(null)
-	return _deliver()
+	return _glue.seal() if _glue != null else GSResult.success(null)
 
 
 ## Seals whatever is pending now. A host about to do something risky can call this so a
@@ -298,8 +205,9 @@ func save_clip(path: String, seconds: float = 0.0, key: PackedByteArray = Packed
 	return ring.save(path, header, seconds, key if not key.is_empty() else _key)
 
 
+# native-twin: GSSimReplayLog.totals
 func _totals() -> Vector2i:
-	return _log.call(&"totals") if _log != null else Vector2i.ZERO
+	return _log.totals() if _log != null else Vector2i.ZERO
 
 
 func describe() -> Dictionary:

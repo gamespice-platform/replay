@@ -38,11 +38,8 @@ var _now: float = 0.0
 var _recording := false
 
 
-## GameSpice Sim's class that records a tick's eyes in one call, reached by name.
-const NATIVE_EYES_CLASS := &"GSSimKillViewEyes"
-
-var _eyes: Object = null
-var _asked := false
+# GameSpice Sim's recorder, which takes a tick's eyes in one call.
+var _eyes: RefCounted = GSNativeHooks.make(&"GSSimKillViewEyes", "no kill view is recorded")
 
 
 func _init(p_rules: GSKillViewRules = null) -> void:
@@ -69,21 +66,10 @@ func use_respawn_queue(queue_fn: Callable, respawn_fn: Callable) -> void:
 
 
 ## Notes where every eye from [member eyes_fn] looks at [param time] (seconds). Nothing while off.
+# native-twin: GSSimKillViewEyes.tick
 func record(time: float) -> void:
-	if not rules.enabled or not eyes_fn.is_valid():
-		return
-	_now = time
-	_recording = true
-	var eyes: Array = eyes_fn.call()
-	_recording = false
-	if _eyes == null and not _asked:
-		_asked = true
-		if ClassDB.class_exists(NATIVE_EYES_CLASS):
-			_eyes = ClassDB.instantiate(NATIVE_EYES_CLASS)
-		else:
-			push_error("The kill view records through GameSpice Sim's %s, which is not loaded." % NATIVE_EYES_CLASS)
 	if _eyes != null:
-		var _kept: int = _eyes.call(&"record", ring, time, eyes, default_fov, ring.track_cap()) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a tick)
+		_eyes.tick(self, time)
 
 
 ## For [member eyes_fn]: whether the ring keeps [param id]'s eye at this [method record]'s time, so

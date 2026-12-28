@@ -242,8 +242,9 @@ func _load_chunk(i: int) -> GSResult:
 
 
 ## Emits what falls due up to [param target] (gs-sim's [code]GSSimReplayPlay[/code]). How many records.
+# native-twin: GSSimReplayPlay.emit_through
 func _play_to(target: int) -> int:
-	return _native.call(&"emit_through", self, target) if _native != null else 0
+	return _native.emit_through(self, target) if _native != null else 0
 
 
 func _now() -> float:

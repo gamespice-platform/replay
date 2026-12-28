@@ -19,16 +19,14 @@ const VERSION := 3
 ## Most entities tracked; a view of each costs a few KiB.
 var max_entities: int = 256
 
-## GameSpice Sim's class holding one entity's samples natively,
-## reached by name so this addon loads without the extension.
-const NATIVE_TRACK_CLASS := &"GSSimKillViewTrack"
-
 var rules: GSKillViewRules = null
 
 var _tracks: Dictionary = {}
 ## id -> time of its newest kept sample.
 var _newest: Dictionary = {}
 var _pending: Array[Dictionary] = []
+# GameSpice Sim's recorder; null without the library, and then nothing is recorded and no kill view is sent.
+var _eyes: RefCounted = GSNativeHooks.make(&"GSSimKillViewEyes", "no kill view is recorded")
 
 
 func _init(p_rules: GSKillViewRules = null) -> void:
@@ -37,20 +35,9 @@ func _init(p_rules: GSKillViewRules = null) -> void:
 
 ## Notes where [param id] looked at [param time]; [param cursor] is its crosshair in 0..1 screen
 ## space. False when off, too soon after the last sample (rate), or the entity table is full.
+# native-twin: GSSimKillViewEyes.sample
 func record(id: Variant, time: float, xform: Transform3D, fov: float, cursor: Vector2 = Vector2(0.5, 0.5), aux: PackedFloat32Array = PackedFloat32Array()) -> bool:
-	if not rules.enabled or not is_due(id, time):
-		return false
-	var track: Object = _tracks.get(id)
-	if track == null:
-		if _tracks.size() >= max_entities:
-			return false
-		track = _new_track(track_cap())
-		if track == null:
-			return false
-		_tracks[id] = track
-	track.record(time, xform, fov, cursor if rules.include_cursor else Vector2.ZERO, aux)
-	_newest[id] = time
-	return true
+	return _eyes != null and _eyes.sample(self, id, time, xform, fov, cursor, aux)
 
 
 ## Whether [method record] would keep a sample of [param id] at [param time] by the rate
@@ -59,26 +46,6 @@ func record(id: Variant, time: float, xform: Transform3D, fov: float, cursor: Ve
 func is_due(id: Variant, time: float) -> bool:
 	var last: Variant = _newest.get(id)
 	return last == null or time - float(last) >= 1.0 / rules.record_hz - 0.0001
-
-
-## Samples one entity's track holds: the rules' whole history at their rate.
-func track_cap() -> int:
-	return maxi(int(ceil(rules.history_seconds() * rules.record_hz)) + 2, 4)
-
-
-static var _asked := false
-
-
-# Null, said once, without GameSpice Sim: then nothing is recorded and no kill view is sent.
-func _new_track(cap: int) -> Object:
-	if not ClassDB.class_exists(NATIVE_TRACK_CLASS):
-		if not _asked:
-			_asked = true
-			push_error("The kill view records through GameSpice Sim's %s, which is not loaded." % NATIVE_TRACK_CLASS)
-		return null
-	var track: Object = ClassDB.instantiate(NATIVE_TRACK_CLASS)
-	track.call(&"setup", cap)
-	return track
 
 
 ## Remembers a death so [method collect] can send the clip once [member GSKillViewRules.post_seconds]

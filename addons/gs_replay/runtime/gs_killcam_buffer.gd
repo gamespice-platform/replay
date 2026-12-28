@@ -40,26 +40,26 @@ func _init() -> void:
 
 ## Adds what was drawn at [param time]. A time not after the last frame's is refused (false).
 func push_frame(time: float, frame: Dictionary) -> bool:
-	return _ring != null and bool(_ring.call(&"push", time, frame)) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
+	return _ring != null and _ring.push(time, frame)
 
 
 ## Remembers that [param kind] happened at [param time] (a kill, a shot), with its data.
 func note_event(time: float, kind: StringName, data: Dictionary = {}) -> void:
 	if _ring != null:
-		_ring.call(&"note", time, kind, data)
+		_ring.note(time, kind, data)
 
 
 ## The newest event of [param kind] as {time, kind, data}, or {} if none is held. With a [param field], only an
 ## event whose data holds [param value] there.
 func last_event(kind: StringName, field: String = "", value: Variant = null) -> Dictionary:
-	return _ring.call(&"last_event", kind, field, value) if _ring != null else {}
+	return _ring.last_event(kind, field, value) if _ring != null else {}
 
 
 ## Events from [param from] to [param to], inclusive, oldest first.
 func events_between(from: float, to: float, kind: StringName = &"") -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if _ring != null:
-		out.assign(_ring.call(&"events_between", from, to, kind))
+		out.assign(_ring.events_between(from, to, kind))
 	return out
 
 
@@ -67,22 +67,22 @@ func events_between(from: float, to: float, kind: StringName = &"") -> Array[Dic
 func frames_between(from: float, to: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if _ring != null:
-		out.assign(_ring.call(&"frames_between", from, to))
+		out.assign(_ring.frames_between(from, to))
 	return out
 
 
 ## The two frames around [param time] and how far between them it is:
 ## {time, a, b, alpha}. Before the first frame or after the last it clamps; {} when empty.
 func sample(time: float) -> Dictionary:
-	return _ring.call(&"sample", time) if _ring != null else {} # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
+	return _ring.sample(time) if _ring != null else {}
 
 
 func oldest_time() -> float:
-	return _ring.call(&"oldest") if _ring != null else 0.0
+	return _ring.oldest() if _ring != null else 0.0
 
 
 func newest_time() -> float:
-	return _ring.call(&"newest") if _ring != null else 0.0
+	return _ring.newest() if _ring != null else 0.0
 
 
 ## Whether frames are held from [param from] to [param to].
@@ -91,16 +91,16 @@ func covers(from: float, to: float) -> bool:
 
 
 func frame_count() -> int:
-	return _ring.call(&"frame_count") if _ring != null else 0
+	return _ring.frame_count() if _ring != null else 0
 
 
 func event_count() -> int:
-	return _ring.call(&"event_count") if _ring != null else 0
+	return _ring.event_count() if _ring != null else 0
 
 
 func clear() -> void:
 	if _ring != null:
-		_ring.call(&"clear")
+		_ring.clear()
 
 
 func describe() -> Dictionary:

@@ -36,7 +36,8 @@ func attach(manager: Object) -> GSResult:
 	_manager = manager
 	var current: Variant = manager.get("send_fn")
 	_original = current if current is Callable else Callable()
-	_native.call(&"serve", self)
+	_native.serve(self)
+	_native.tell_through(GSLog.debug)
 	_wrapper = Callable(_native, &"send")
 	manager.set("send_fn", _wrapper)
 	return GSResult.success(self)
@@ -51,11 +52,6 @@ func detach() -> void:
 			_manager.set("send_fn", _original)
 	_manager = null
 	_original = Callable()
-
-
-## Asked by the native half when the recorder turned a payload down.
-func _refused(_to_peer: int, result: GSResult) -> void:
-	GSLog.debug(CHANNEL, "net payload not recorded", {"why": str(result.error)})
 
 
 func describe_lines() -> PackedStringArray:

@@ -33,7 +33,7 @@ func reset() -> void:
 func place(mode: int, eye: Transform3D, base_fov: float, target: Variant = null, delta: float = 0.0) -> Dictionary:
 	if mode != GSKillViewRules.Camera.BEHIND:
 		return {"transform": eye, "fov": base_fov}
-	var stage := GSKillcamHost.stage()
+	var stage := GSKillcamHost.stage
 	if stage == null:
 		return {"transform": eye, "fov": base_fov}
 	return stage.call(&"behind", self, eye, base_fov, target, delta) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)

@@ -25,20 +25,8 @@ func starts_with_keyframe() -> bool:
 ## Encodes and compresses [param records] (tick order, non-empty) into a chunk.
 ## Stored raw when compression does not shrink it (tiny random payloads can grow).
 static func build(records: Array[GSReplayRecord], compression_mode: int) -> GSReplayChunk:
-	return from_parts(ClassDB.class_call_static(&"GSSimReplayLog", &"encode", records, compression_mode))
-
-
-## A chunk from [code]GSSimReplayLog[/code]'s parts.
-static func from_parts(parts: Array) -> GSReplayChunk:
-	var c := GSReplayChunk.new()
-	c.first_tick = parts[0]
-	c.last_tick = parts[1]
-	c.count = parts[2]
-	c.flags = parts[3]
-	c.compression = parts[4]
-	c.raw_size = parts[5]
-	c.stored = parts[6]
-	return c
+	return ClassDB.class_call_static(&"GSSimReplayGlue", &"fill_chunk", GSReplayChunk.new(),
+		ClassDB.class_call_static(&"GSSimReplayLog", &"encode", records, compression_mode))
 
 
 ## The 38 bytes that precede the stored payload.
@@ -98,29 +86,13 @@ static func parse_prefix(bytes: PackedByteArray) -> GSResult:
 
 ## Decompresses and decodes the records. [param max_raw_bytes] bounds the allocation before
 ## decompressing, because the declared raw size is attacker-controlled in an unkeyed file.
+# native-twin: GSSimReplayGlue.decode_chunk
 func decode_records(max_raw_bytes: int) -> GSResult:
-	if raw_size > max_raw_bytes:
-		return GSResult.fail(
-			GSError.CODE_QUOTA,
-			"A chunk declares more data than this reader will unpack.",
-			"chunk %d: %d bytes, limit %d" % [seq, raw_size, max_raw_bytes]
-		)
-	if not GSReplayFormat.is_known_compression(compression):
-		return GSResult.fail(
-			GSError.CODE_VERSION,
-			"A chunk uses a compression this build does not know.",
-			"chunk %d: mode %d" % [seq, compression]
-		)
-
-	if not ClassDB.class_exists(&"GSSimReplayLog"):
+	if not ClassDB.class_exists(&"GSSimReplayGlue"):
 		return GSResult.fail(GSError.CODE_STATE, "GameSpice Sim is not loaded, so a replay cannot be read.")
-	var decoded: Variant = ClassDB.class_call_static(
-		&"GSSimReplayLog", &"decode", stored, compression, raw_size, count, first_tick, GSReplayRecord)
-	if decoded is String:
-		return GSResult.fail(GSError.CODE_PARSE, "A chunk's records are malformed.", "chunk %d: %s" % [seq, decoded])
-	var out: Array[GSReplayRecord] = []
-	out.assign(decoded)
-	return GSResult.success(out)
+	return ClassDB.class_call_static(&"GSSimReplayGlue", &"decode_chunk", self, max_raw_bytes,
+		GSReplayFormat.is_known_compression(compression), GSResult, GSReplayRecord,
+		Vector3i(GSError.CODE_QUOTA, GSError.CODE_VERSION, GSError.CODE_PARSE))
 
 
 ## Bytes this chunk occupies in a file or in memory.

@@ -37,7 +37,8 @@ func attach(bus: Object) -> GSResult:
 		return GSResult.fail(GSError.CODE_STATE, "An event tap needs GameSpice Sim's native library.")
 	detach()
 	_bus = bus
-	_native.call(&"serve", self)
+	_native.serve(self)
+	_native.tell_through(GSLog.debug)
 	bus.connect("event_fired", Callable(_native, &"event"))
 	return GSResult.success(self)
 
@@ -48,12 +49,6 @@ func detach() -> void:
 		if _bus.is_connected("event_fired", heard):
 			_bus.disconnect("event_fired", heard)
 	_bus = null
-
-
-## Asked by the native half when the recorder turned an event down.
-func _refused(event_name: String, result: GSResult) -> void:
-	_failed += 1
-	GSLog.debug(CHANNEL, "event not recorded", {"event": event_name, "why": str(result.error)})
 
 
 func describe_lines() -> PackedStringArray:

@@ -128,9 +128,8 @@ var present_fn: Callable = Callable()
 ## Layers the camera boom stops against (the map's).
 var world_mask: int = 1
 
-const _STAGE := &"GSSimKillcamStage"
-static var _asked: bool = false
-static var _stage: RefCounted = null
+## gs-sim's GSSimKillcamStage, which records and poses the bodies; null (told once) without the native library.
+static var stage: RefCounted = GSNativeHooks.make(&"GSSimKillcamStage", "the killcam replays nothing")
 
 var buffer := GSKillcamBuffer.new()
 
@@ -171,17 +170,6 @@ var cull_unseen: bool = true
 var always_posed: Dictionary = {}
 ## Bodies left unposed by [member cull_unseen] since the host was made.
 var poses_culled: int = 0
-
-
-## gs-sim's GSSimKillcamStage, which records and poses the bodies; null (told once) without the native library.
-static func stage() -> RefCounted:
-	if not _asked:
-		_asked = true
-		if ClassDB.class_exists(_STAGE):
-			_stage = ClassDB.instantiate(_STAGE)
-		else:
-			push_error("gs-replay: the killcam needs the gs-sim native library; nothing is replayed")
-	return _stage
 
 
 func _ready() -> void:
@@ -283,46 +271,10 @@ func _player(id: Variant) -> Node:
 	return p as Node if is_instance_valid(p) and p is Node else null
 
 
-func _count_poses(done: Vector2i) -> void:
-	poses_kept += done.x
-	poses_read += done.y
-
-
+# native-twin: GSSimKillcamStage.record_frame
 func _record() -> void:
-	var native := stage()
-	if native == null or not players_fn.is_valid():
-		return
-	var now: float = now_fn.call()
-	var shot := {}
-	var players: Array = players_fn.call()
-	var ids: Array = []
-	ids.resize(players.size())
-	if rows_fn.is_valid() and state_fn == rows_for and id_of_fn == _id_of_default:
-		var left: PackedInt32Array = rows_fn.call(players, ids, shot)
-		if not left.is_empty():
-			native.call(&"record", players, [id_of_fn, state_fn], ids, shot, true, left) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
-	else:
-		native.call(&"record", players, [id_of_fn, state_fn], ids, shot, false, PackedInt32Array()) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
-	var _kept := buffer.push_frame(now, shot)
-	var hz := rules.pose_hz if rules != null else pose_hz
-	if not _again.is_empty() or not pose_fn.is_valid() or hz <= 0.0 or now - _posed_at < 1.0 / hz - 0.001:
-		return
-	var held := {}
-	var same := pose_unchanged_fn.is_valid()
-	var hooks := [pose_fn, pose_unchanged_fn] # perf-lint: allow untyped_array two hooks for one call
-	if poses_fn.is_valid() and pose_fn == poses_for and pose_unchanged_fn == unchanged_for:
-		var left: PackedInt32Array = poses_fn.call(players, ids, _last_poses, held)
-		poses_kept += left[0]
-		poses_read += players.size() - left[0] - (left.size() - 1)
-		if left.size() > 1:
-			_count_poses(native.call(&"record_poses", players, ids, hooks, [_last_poses, held], true, left.slice(1))) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
-	else:
-		_count_poses(native.call(&"record_poses", players, ids, hooks, [_last_poses, held], false, PackedInt32Array())) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
-	if same:
-		_last_poses = held
-	poses.window_seconds = buffer.window_seconds
-	if poses.push_frame(now, held):
-		_posed_at = now
+	if stage != null:
+		stage.record_frame(self)
 
 
 func _on_started(_kill: Dictionary) -> void:
@@ -380,7 +332,7 @@ func pose(s: Dictionary, killer_id: Variant, victim_id: Variant) -> Dictionary:
 	var out := {}
 	var cull := _cull_view() if cull_unseen and not first and not drawn.is_empty() and not (drawn["a"] as Dictionary).is_empty() else []
 	var all := _draw_in_one(drawn, cull)
-	var native := stage()
+	var native := stage
 	if native == null:
 		return out
 	return native.call(&"pose", self, s, drawn, cull, [killer_id, victim_id, behind, _left, not all]) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
@@ -400,7 +352,7 @@ func _draw_in_one(drawn: Dictionary, cull: Array) -> bool: # perf-lint: allow un
 ## [origin, forward, cos of the half-angle a body must be inside] of the camera last frame drew, or [] when none is
 ## known.
 func _cull_view() -> Array:
-	var native := stage()
+	var native := stage
 	return native.call(&"view", self) if native != null else [] # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 
 
