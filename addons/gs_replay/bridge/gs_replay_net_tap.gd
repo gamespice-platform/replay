@@ -18,6 +18,8 @@ var channel: StringName = &"net"
 ## reach it too. -1 records every peer.
 var peer_id: int = -1
 
+## Sends and records (gs-sim's [code]GSSimReplayNetTap[/code]); its `send` is the manager's send_fn while attached.
+var _native: RefCounted = GSNativeHooks.make(&"GSSimReplayNetTap", "net payloads are not recorded to a replay")
 var _manager: Object = null
 var _original: Callable = Callable()
 var _wrapper: Callable = Callable()
@@ -28,11 +30,14 @@ var _bytes: int = 0
 func attach(manager: Object) -> GSResult:
 	if manager == null or not ("send_fn" in manager):
 		return GSResult.fail(GSError.CODE_INVALID, "That has no send_fn to record.")
+	if _native == null:
+		return GSResult.fail(GSError.CODE_STATE, "A net tap needs GameSpice Sim's native library.")
 	detach()
 	_manager = manager
 	var current: Variant = manager.get("send_fn")
 	_original = current if current is Callable else Callable()
-	_wrapper = _on_send
+	_native.call(&"serve", self)
+	_wrapper = Callable(_native, &"send")
 	manager.set("send_fn", _wrapper)
 	return GSResult.success(self)
 
@@ -48,31 +53,9 @@ func detach() -> void:
 	_original = Callable()
 
 
-func _on_send(to_peer: int, payload: PackedByteArray, delivery: int) -> void:
-	if _original.is_valid():
-		_original.call(to_peer, payload, delivery)
-	if recorder == null or not recorder.is_recording():
-		return
-	if peer_id >= 0 and to_peer != peer_id and to_peer != 0:
-		return
-	var r := recorder.record_value(_tick(), channel, {
-		"peer": to_peer, "delivery": delivery, "payload": payload,
-	})
-	if r.ok:
-		_recorded += 1
-		_bytes += payload.size()
-	else:
-		GSLog.debug(CHANNEL, "net payload not recorded", {"why": str(r.error)})
-
-
-func _tick() -> int:
-	if tick_fn.is_valid():
-		return int(tick_fn.call())
-	if _manager != null and "clock" in _manager:
-		var clock: Variant = _manager.get("clock")
-		if is_instance_valid(clock) and "tick" in (clock as Object):
-			return int((clock as Object).get("tick"))
-	return 0
+## Asked by the native half when the recorder turned a payload down.
+func _refused(_to_peer: int, result: GSResult) -> void:
+	GSLog.debug(CHANNEL, "net payload not recorded", {"why": str(result.error)})
 
 
 func describe_lines() -> PackedStringArray:

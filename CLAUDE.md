@@ -19,7 +19,7 @@ Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is sp
 | --- | --- |
 | `core/gs_replay_record.gd` | `GSReplayRecord`: one tick, one channel, one payload, keyframe flag; `value()` |
 | `core/gs_replay_header.gd` | `GSReplayHeader`: game, map, tick rate, start time, players at the start, `meta`. Plain data only |
-| `core/gs_replay_format.gd` | `GSReplayFormat`: magic, sizes, compression modes, `digest`, `contains_object`, `plain`. The format is drawn in its doc comment |
+| `core/gs_replay_format.gd` | `GSReplayFormat`: magic, sizes, compression modes, `digest`, `contains_object`. The format is drawn in its doc comment |
 | `core/gs_replay_chunk.gd` | `GSReplayChunk`: the unit of loss, seeking and verification; carries its own channel table |
 | `core/gs_replay_writer.gd` | `GSReplayWriter`: streams and flushes chunks, `finish()` writes index and footer, `evidence()` |
 | `core/gs_replay_file.gd` | `GSReplayFile`: the reader. Complete, truncated, or refused with `CODE_INTEGRITY` |

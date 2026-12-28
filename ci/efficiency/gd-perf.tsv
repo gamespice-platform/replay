@@ -1,15 +1,11 @@
 # gd-perf
 # Baselines only shrink: scripts/<gate> --update lowers or drops entries and refuses to add.
-addons/gs_replay/bridge/gs_replay_net_tap.gd::_tick::dynamic_call	3
 addons/gs_replay/core/gs_killview_rules.gd::bind_cvars::untyped_array	2
 addons/gs_replay/core/gs_killview_rules.gd::cvar_specs::untyped_array	1
 addons/gs_replay/core/gs_killview_rules.gd::describe::untyped_array	1
 addons/gs_replay/core/gs_replay_chunk.gd::compute_hash::alloc	1
 addons/gs_replay/core/gs_replay_chunk.gd::describe::untyped_array	1
 addons/gs_replay/core/gs_replay_chunk.gd::parse_prefix::alloc	1
-addons/gs_replay/core/gs_replay_format.gd::plain::alloc	2
-addons/gs_replay/core/gs_replay_format.gd::plain::dynamic_call	2
-addons/gs_replay/core/gs_replay_format.gd::plain::untyped_array	2
 addons/gs_replay/core/gs_replay_record.gd::describe::untyped_array	1
 addons/gs_replay/core/gs_replay_writer.gd::evidence::untyped_array	1
 addons/gs_replay/core/gs_replay_writer.gd::write_chunk::alloc	1
@@ -109,7 +105,6 @@ addons/gs_replay/runtime/gs_killview_solo.gd::note_kill::untyped_array	1
 addons/gs_replay/runtime/gs_killview_solo.gd::skip::dynamic_call	2
 addons/gs_replay/runtime/gs_killview_solo.gd::tick::dynamic_call	2
 addons/gs_replay/runtime/gs_replay_player.gd::<members>::untyped_array	1
-addons/gs_replay/runtime/gs_replay_player.gd::_emit_through::emit_in_loop	2
 addons/gs_replay/runtime/gs_replay_player.gd::_now::dynamic_call	1
 addons/gs_replay/runtime/gs_replay_player.gd::describe::untyped_array	1
 addons/gs_replay/runtime/gs_replay_player.gd::seek::alloc	1

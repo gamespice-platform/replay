@@ -120,32 +120,3 @@ static func preamble(version: int, flags: int, header_len: int) -> PackedByteArr
 	b.put_u16(flags)
 	b.put_u32(header_len)
 	return b.data_array
-
-
-## [param value] with what [method contains_object] objects to replaced: an Object's
-## [code]describe()[/code] (one level), else null. Depth-bounded.
-static func plain(value: Variant, depth: int = 0) -> Variant:
-	if depth > 16:
-		return null
-	match typeof(value):
-		TYPE_OBJECT:
-			var o := value as Object
-			if o != null and depth < 2 and o.has_method("describe"):
-				return plain(o.call("describe"), depth + 1)
-			return null
-		TYPE_CALLABLE, TYPE_SIGNAL, TYPE_RID:
-			return null
-		TYPE_ARRAY:
-			var out: Array = []
-			for v in value as Array:
-				out.append(plain(v, depth + 1))
-			return out
-		TYPE_DICTIONARY:
-			var d := value as Dictionary
-			var out2: Dictionary = {}
-			for k in d.keys():
-				if contains_object(k):
-					continue
-				out2[k] = plain(d[k], depth + 1)
-			return out2
-	return value

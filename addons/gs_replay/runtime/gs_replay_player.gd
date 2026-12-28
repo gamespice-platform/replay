@@ -32,6 +32,7 @@ var file: GSReplayFile = null
 ## True while [method seek] is fast-forwarding. A game can skip effects while it is.
 var is_seeking: bool = false
 
+var _native: RefCounted = GSNativeHooks.make(&"GSSimReplayPlay", "replays do not play")
 var _speed: float = 1.0
 var _paused: bool = false
 var _playing: bool = false
@@ -164,7 +165,7 @@ func poll() -> int:
 	if not _playing or _paused or _done or file == null:
 		return 0
 	_pos += maxf(dt, 0.0) * float(file.header.tick_rate) * _speed
-	return _emit_through(floori(_pos))
+	return _play_to(floori(_pos))
 
 
 ## Advances by exactly [param ticks] regardless of the clock. Frame stepping.
@@ -176,7 +177,7 @@ func step_ticks(ticks: int) -> int:
 		if not begun.ok:
 			return 0
 	_pos += float(ticks)
-	return _emit_through(floori(_pos))
+	return _play_to(floori(_pos))
 
 
 
@@ -203,7 +204,7 @@ func seek(tick: int) -> GSResult:
 	_done = false
 
 	is_seeking = true
-	_emit_through(target)
+	_play_to(target)
 	is_seeking = false
 
 	_pos = float(target)
@@ -240,31 +241,9 @@ func _load_chunk(i: int) -> GSResult:
 	return r
 
 
-func _emit_through(target: int) -> int:
-	var n := 0
-	while true:
-		if _rec_i >= _records.size():
-			if _chunk_i + 1 >= file.chunk_count():
-				if not is_seeking and not _done:
-					_done = true
-					_playing = false
-					finished.emit()
-				break
-			if not _load_chunk(_chunk_i + 1).ok:
-				break
-			continue
-		var r := _records[_rec_i]
-		if r.tick > target:
-			break
-		_rec_i += 1
-		if r.is_keyframe():
-			# Linear playback already holds this state; a keyframe only matters to a seek.
-			continue
-		if _channels.is_empty() or _channels.has(r.channel):
-			n += 1
-			_played += 1
-			record_played.emit(r)
-	return n
+## Emits what falls due up to [param target] (gs-sim's [code]GSSimReplayPlay[/code]). How many records.
+func _play_to(target: int) -> int:
+	return _native.call(&"emit_through", self, target) if _native != null else 0
 
 
 func _now() -> float:
