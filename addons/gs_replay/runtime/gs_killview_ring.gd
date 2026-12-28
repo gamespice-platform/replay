@@ -19,24 +19,14 @@ const VERSION := 3
 ## Most entities tracked; a view of each costs a few KiB.
 var max_entities: int = 256
 
-## GameSpice Sim's class holding one entity's samples natively (rows bit-identical to [method _Track.record]),
+## GameSpice Sim's class holding one entity's samples natively,
 ## reached by name so this addon loads without the extension.
 const NATIVE_TRACK_CLASS := &"GSSimKillViewTrack"
-
-## Hold each new entity's samples in [constant NATIVE_TRACK_CLASS] when it is loaded; false keeps
-## the script (the A/B baseline). The web never has it.
-static var native_track := true
-static var _native_known := -1
-
-## Answer the rate check from a script-side copy of each entity's newest sample time instead of
-## asking its track twice (two calls into the native class per eye); false asks the track (the A/B
-## baseline). The samples kept are the same either way (killview_selftest).
-static var cache_newest := true
 
 var rules: GSKillViewRules = null
 
 var _tracks: Dictionary = {}
-## id -> time of its newest kept sample, kept whatever [member cache_newest] says.
+## id -> time of its newest kept sample.
 var _newest: Dictionary = {}
 var _pending: Array[Dictionary] = []
 
@@ -50,12 +40,13 @@ func _init(p_rules: GSKillViewRules = null) -> void:
 func record(id: Variant, time: float, xform: Transform3D, fov: float, cursor: Vector2 = Vector2(0.5, 0.5), aux: PackedFloat32Array = PackedFloat32Array()) -> bool:
 	if not rules.enabled or not is_due(id, time):
 		return false
-	# A _Track or a NATIVE_TRACK_CLASS: the same methods.
 	var track: Object = _tracks.get(id)
 	if track == null:
 		if _tracks.size() >= max_entities:
 			return false
-		track = _new_track(maxi(int(ceil(rules.history_seconds() * rules.record_hz)) + 2, 4))
+		track = _new_track(track_cap())
+		if track == null:
+			return false
 		_tracks[id] = track
 	track.record(time, xform, fov, cursor if rules.include_cursor else Vector2.ZERO, aux)
 	_newest[id] = time
@@ -66,26 +57,28 @@ func record(id: Variant, time: float, xform: Transform3D, fov: float, cursor: Ve
 ## ([member GSKillViewRules.record_hz]): true for an entity with none. Ask it before building a view
 ## that may be refused. The table being full is not checked here.
 func is_due(id: Variant, time: float) -> bool:
-	if cache_newest:
-		var last: Variant = _newest.get(id)
-		return last == null or time - float(last) >= 1.0 / rules.record_hz - 0.0001
-	var track: Object = _tracks.get(id)
-	return track == null or track.samples() == 0 or time - float(track.newest()) >= 1.0 / rules.record_hz - 0.0001
+	var last: Variant = _newest.get(id)
+	return last == null or time - float(last) >= 1.0 / rules.record_hz - 0.0001
 
 
-## Whether the gs_sim extension provides [constant NATIVE_TRACK_CLASS]; asked once.
-static func native_track_available() -> bool:
-	if _native_known < 0:
-		_native_known = 1 if ClassDB.class_exists(NATIVE_TRACK_CLASS) else 0
-	return _native_known == 1
+## Samples one entity's track holds: the rules' whole history at their rate.
+func track_cap() -> int:
+	return maxi(int(ceil(rules.history_seconds() * rules.record_hz)) + 2, 4)
 
 
+static var _asked := false
+
+
+# Null, said once, without GameSpice Sim: then nothing is recorded and no kill view is sent.
 func _new_track(cap: int) -> Object:
-	if native_track and native_track_available():
-		var native: Object = ClassDB.instantiate(NATIVE_TRACK_CLASS)
-		native.call(&"setup", cap)
-		return native
-	return _Track.new(cap)
+	if not ClassDB.class_exists(NATIVE_TRACK_CLASS):
+		if not _asked:
+			_asked = true
+			push_error("The kill view records through GameSpice Sim's %s, which is not loaded." % NATIVE_TRACK_CLASS)
+		return null
+	var track: Object = ClassDB.instantiate(NATIVE_TRACK_CLASS)
+	track.call(&"setup", cap)
+	return track
 
 
 ## Remembers a death so [method collect] can send the clip once [member GSKillViewRules.post_seconds]
@@ -124,21 +117,7 @@ func clip_for(killer: Variant, kill_time: float, info: Dictionary = {}) -> GSRes
 		return GSResult.fail(GSError.CODE_STATE, "No recorded view for the killer.", str(killer))
 	var from := kill_time - rules.lead_seconds
 	var to := kill_time + rules.post_seconds
-	var flat := PackedFloat32Array()
-	var prev := -1
-	for i: int in track.samples():
-		var t: float = track.time_at(i)
-		if t < from:
-			prev = i
-			continue
-		if prev >= 0:
-			_append(flat, track, prev, kill_time)
-			prev = -1
-		if t > to:
-			break
-		_append(flat, track, i, kill_time)
-	if prev >= 0:
-		_append(flat, track, prev, kill_time)
+	var flat: PackedFloat32Array = track.clip(from, to, kill_time)
 	if flat.is_empty():
 		return GSResult.fail(GSError.CODE_STATE, "The killer's view does not cover the kill.", str(killer))
 	return GSResult.success({
@@ -170,12 +149,6 @@ func pending_count() -> int:
 	return _pending.size()
 
 
-func _append(flat: PackedFloat32Array, track: Object, index: int, kill_time: float) -> void:
-	var row: PackedFloat32Array = track.row_at(index)
-	row[0] = track.time_at(index) - kill_time
-	flat.append_array(row)
-
-
 func describe() -> Dictionary:
 	return {"enabled": rules.enabled, "entities": _tracks.size(), "pending": _pending.size()}
 
@@ -186,52 +159,3 @@ func describe_lines() -> PackedStringArray:
 			"on" if rules.enabled else "off", _tracks.size(), _pending.size(),
 		],
 	])
-
-
-## One entity's samples in a fixed-size ring, oldest overwritten; [constant NATIVE_TRACK_CLASS] is its twin.
-class _Track:
-	var count: int = 0
-	var _cap: int
-	var _start: int = 0
-	var _times := PackedFloat64Array()
-	var _data := PackedFloat32Array()
-
-	func _init(cap: int) -> void:
-		_cap = cap
-		_times.resize(cap)
-		_data.resize(cap * STRIDE)
-
-	func samples() -> int:
-		return count
-
-	## Stores [param xform]'s view as the newest sample: origin, rotation, fov, cursor, then
-	## [constant AUX] floats of [param aux] (zero-padded).
-	func record(time: float, xform: Transform3D, fov: float, cursor: Vector2, aux: PackedFloat32Array) -> void:
-		var q := xform.basis.orthonormalized().get_rotation_quaternion()
-		var row := PackedFloat32Array([
-			0.0, xform.origin.x, xform.origin.y, xform.origin.z, q.x, q.y, q.z, q.w, fov, cursor.x, cursor.y,
-		])
-		for k in AUX:
-			row.append(aux[k] if k < aux.size() else 0.0)
-		push(time, row)
-
-	func push(time: float, row: PackedFloat32Array) -> void:
-		var slot := (_start + count) % _cap
-		if count == _cap:
-			slot = _start
-			_start = (_start + 1) % _cap
-		else:
-			count += 1
-		_times[slot] = time
-		for k in STRIDE:
-			_data[slot * STRIDE + k] = row[k]
-
-	func newest() -> float:
-		return _times[(_start + count - 1) % _cap]
-
-	func time_at(i: int) -> float:
-		return _times[(_start + i) % _cap]
-
-	func row_at(i: int) -> PackedFloat32Array:
-		var slot := (_start + i) % _cap
-		return _data.slice(slot * STRIDE, slot * STRIDE + STRIDE)

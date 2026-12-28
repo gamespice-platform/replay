@@ -11,5 +11,6 @@ extends RefCounted
 # 15: GSKillcamHost.rows_fn / rows_for (many bodies' rows in one call).
 # 16: GSKillcamHost.poses_fn / poses_for / unchanged_for (many bodies' poses in one call).
 # 17: GSKillcamHost.draw_fn / place_for / apply_for / event_for (many bodies drawn in one call).
-const LEVEL := 17
+# 18: the kill view and killcam run in gs-sim (GSSimKillViewEyes, GSSimKillcamStage); GSKillViewRing.native_track and cache_newest are gone.
+const LEVEL := 18
 const OLDEST := 1

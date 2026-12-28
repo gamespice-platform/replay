@@ -128,6 +128,10 @@ var present_fn: Callable = Callable()
 ## Layers the camera boom stops against (the map's).
 var world_mask: int = 1
 
+const _STAGE := &"GSSimKillcamStage"
+static var _asked: bool = false
+static var _stage: RefCounted = null
+
 var buffer := GSKillcamBuffer.new()
 
 ## Every body's [member pose_fn] at [member pose_hz], on the same clock as [member buffer].
@@ -158,7 +162,7 @@ var _posed_after: int = -2
 var _reposing: bool = false
 # Player id -> node, kept for one replay so a pose does not call player_for_fn for every body every frame.
 var _nodes: Dictionary = {}
-## Bodies well outside the replay camera's view (and farther than [constant CULL_NEAR]) are placed but not
+## Bodies well outside the replay camera's view (and farther than 5 m) are placed but not
 ## redrawn with their recorded pose that frame; the next frame in view draws it. 0 poses every body.
 var cull_unseen: bool = true
 ## Player ids (as keys) posed every frame even when [member cull_unseen] would leave them undrawn: a body the game
@@ -167,10 +171,17 @@ var cull_unseen: bool = true
 var always_posed: Dictionary = {}
 ## Bodies left unposed by [member cull_unseen] since the host was made.
 var poses_culled: int = 0
-## A body nearer than this (metres) to the camera is always posed.
-const CULL_NEAR := 5.0
-## Degrees added to the view's half-diagonal before a body counts as outside it.
-const CULL_MARGIN_DEG := 25.0
+
+
+## gs-sim's GSSimKillcamStage, which records and poses the bodies; null (told once) without the native library.
+static func stage() -> RefCounted:
+	if not _asked:
+		_asked = true
+		if ClassDB.class_exists(_STAGE):
+			_stage = ClassDB.instantiate(_STAGE)
+		else:
+			push_error("gs-replay: the killcam needs the gs-sim native library; nothing is replayed")
+	return _stage
 
 
 func _ready() -> void:
@@ -272,8 +283,14 @@ func _player(id: Variant) -> Node:
 	return p as Node if is_instance_valid(p) and p is Node else null
 
 
+func _count_poses(done: Vector2i) -> void:
+	poses_kept += done.x
+	poses_read += done.y
+
+
 func _record() -> void:
-	if not players_fn.is_valid():
+	var native := stage()
+	if native == null or not players_fn.is_valid():
 		return
 	var now: float = now_fn.call()
 	var shot := {}
@@ -282,52 +299,30 @@ func _record() -> void:
 	ids.resize(players.size())
 	if rows_fn.is_valid() and state_fn == rows_for and id_of_fn == _id_of_default:
 		var left: PackedInt32Array = rows_fn.call(players, ids, shot)
-		for at: int in left:
-			_record_one(players[at], at, ids, shot)
+		if not left.is_empty():
+			native.call(&"record", players, [id_of_fn, state_fn], ids, shot, true, left) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 	else:
-		for at in players.size():
-			_record_one(players[at], at, ids, shot)
+		native.call(&"record", players, [id_of_fn, state_fn], ids, shot, false, PackedInt32Array()) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 	var _kept := buffer.push_frame(now, shot)
 	var hz := rules.pose_hz if rules != null else pose_hz
 	if not _again.is_empty() or not pose_fn.is_valid() or hz <= 0.0 or now - _posed_at < 1.0 / hz - 0.001:
 		return
 	var held := {}
 	var same := pose_unchanged_fn.is_valid()
+	var hooks := [pose_fn, pose_unchanged_fn] # perf-lint: allow untyped_array two hooks for one call
 	if poses_fn.is_valid() and pose_fn == poses_for and pose_unchanged_fn == unchanged_for:
 		var left: PackedInt32Array = poses_fn.call(players, ids, _last_poses, held)
 		poses_kept += left[0]
 		poses_read += players.size() - left[0] - (left.size() - 1)
-		for n in range(1, left.size()):
-			_pose_one(players[left[n]], ids[left[n]], same, held)
+		if left.size() > 1:
+			_count_poses(native.call(&"record_poses", players, ids, hooks, [_last_poses, held], true, left.slice(1))) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 	else:
-		for at in players.size():
-			_pose_one(players[at], ids[at], same, held)
+		_count_poses(native.call(&"record_poses", players, ids, hooks, [_last_poses, held], false, PackedInt32Array())) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 	if same:
 		_last_poses = held
 	poses.window_seconds = buffer.window_seconds
 	if poses.push_frame(now, held):
 		_posed_at = now
-
-
-func _record_one(p: Node, at: int, ids: Array, shot: Dictionary) -> void: # perf-lint: allow untyped_array ids are whatever id_of_fn answers
-	var id: Variant = id_of_fn.call(p) # perf-lint: allow dynamic_call the host's own hook
-	ids[at] = id
-	var drawn: Variant = state_fn.call(p) # perf-lint: allow dynamic_call the host's own hook
-	var row: Array = drawn # perf-lint: allow untyped_array a row mixes types
-	if not row.is_empty():
-		shot[id] = row
-
-
-func _pose_one(p: Node, id: Variant, same: bool, held: Dictionary) -> void: # perf-lint: allow untyped_array ids are whatever id_of_fn answers
-	# A PackedFloat32Array is copy-on-write: keeping the last read again shares it, it does not copy it.
-	if same and _last_poses.has(id) and bool(pose_unchanged_fn.call(p)): # perf-lint: allow dynamic_call the host's own hook
-		held[id] = _last_poses[id]
-		poses_kept += 1
-		return
-	var drawn: Variant = pose_fn.call(p) # perf-lint: allow dynamic_call the host's own hook
-	poses_read += 1
-	if drawn is PackedFloat32Array and not (drawn as PackedFloat32Array).is_empty():
-		held[id] = drawn
 
 
 func _on_started(_kill: Dictionary) -> void:
@@ -383,45 +378,12 @@ func pose(s: Dictionary, killer_id: Variant, victim_id: Variant) -> Dictionary:
 	if not _reposing and _reposed_at == Engine.get_process_frames():
 		_posed_after = _reposed_at
 	var out := {}
-	var drawn_a: Dictionary = drawn.get("a", {})
-	var drawn_b: Dictionary = drawn.get("b", {})
-	var drawn_alpha := float(drawn.get("alpha", 0.0))
-	var half := alpha >= 0.5
-	var cull := _cull_view() if cull_unseen and not first and not drawn_a.is_empty() else []
-	var by_script := _draw_in_one(drawn, cull)
-	for id: Variant in b if by_script else _left:
-		var p := _cached_player(id)
-		if p == null:
-			continue
-		var rb: Array = b[id]
-		var ra: Array = a.get(id, rb)
-		if not by_script and not _left[id]:
-			_event(p, ra, rb, alpha, false)
-			continue
-		var feet: Vector3 = (ra[0] as Vector3).lerp(rb[0], alpha)
-		var yaw := rad_to_deg(lerp_angle(deg_to_rad(ra[1]), deg_to_rad(rb[1]), alpha))
-		var pitch := lerpf(ra[2], rb[2], alpha)
-		var alive: bool = rb[3] if half else ra[3]
-		var speed := (ra[0] as Vector3).distance_to(rb[0]) * 60.0
-		if id == killer_id:
-			var eye := feet + Vector3(0.0, float(rb[4]), 0.0)
-			out["aux"] = PackedFloat32Array(rb.slice(5)) if rb.size() > 5 else PackedFloat32Array()
-			out["eye"] = Transform3D(Basis.from_euler(Vector3(deg_to_rad(pitch), deg_to_rad(yaw), 0.0)), eye)
-			_place(p, feet, yaw, behind, pitch, speed)
-			if behind:
-				_apply_pose(p, id, drawn_a, drawn_b, drawn_alpha)
-			_event(p, ra, rb, alpha, false)
-		else:
-			if id == victim_id:
-				out["target"] = feet + Vector3(0.0, 1.2, 0.0)
-			_place(p, feet, yaw, alive, pitch, speed)
-			if alive:
-				if not cull.is_empty() and not always_posed.has(id) and _unseen(cull, feet):
-					poses_culled += 1
-				else:
-					_apply_pose(p, id, drawn_a, drawn_b, drawn_alpha)
-			_event(p, ra, rb, alpha, id == victim_id)
-	return out
+	var cull := _cull_view() if cull_unseen and not first and not drawn.is_empty() and not (drawn["a"] as Dictionary).is_empty() else []
+	var all := _draw_in_one(drawn, cull)
+	var native := stage()
+	if native == null:
+		return out
+	return native.call(&"pose", self, s, drawn, cull, [killer_id, victim_id, behind, _left, not all]) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 
 
 ## Runs [member draw_fn] while the callables it stands in for are the ones set. True when every body is still to draw;
@@ -435,56 +397,11 @@ func _draw_in_one(drawn: Dictionary, cull: Array) -> bool: # perf-lint: allow un
 	return culled < 0
 
 
-func _cached_player(id: Variant) -> Node:
-	var p: Variant = _nodes.get(id)
-	# Validity first: a cached body freed since (a bot kicked mid-replay) fails `is` with a script error.
-	if is_instance_valid(p) and p is Node:
-		return p as Node
-	var found := _player(id)
-	if found != null:
-		_nodes[id] = found
-	return found
-
-
 ## [origin, forward, cos of the half-angle a body must be inside] of the camera last frame drew, or [] when none is
 ## known.
 func _cull_view() -> Array:
-	var vp := get_viewport() if is_inside_tree() else null
-	var cam := vp.get_camera_3d() if vp != null else null
-	if cam == null:
-		return []
-	var size := vp.get_visible_rect().size
-	var tan_v := tan(deg_to_rad(cam.fov) * 0.5)
-	var tan_d := tan_v * sqrt(1.0 + (size.x / maxf(size.y, 1.0)) ** 2)
-	var half := atan(tan_d) + deg_to_rad(CULL_MARGIN_DEG)
-	if half >= PI * 0.5:
-		return []
-	var t := cam.global_transform
-	return [t.origin, -t.basis.z.normalized(), cos(half)]
-
-
-## Whether a body standing at [param feet] is outside the [method _cull_view] cone and farther than [constant CULL_NEAR].
-func _unseen(view: Array, feet: Vector3) -> bool:
-	var d := feet + Vector3(0.0, 0.9, 0.0) - (view[0] as Vector3)
-	var len2 := d.length_squared()
-	if len2 < CULL_NEAR * CULL_NEAR:
-		return false
-	return (view[1] as Vector3).dot(d) < float(view[2]) * sqrt(len2)
-
-
-func _event(p: Node, ra: Array, rb: Array, alpha: float, is_victim: bool) -> void:
-	if event_fn.is_valid():
-		event_fn.call(p, ra, rb, alpha, is_victim)
-
-
-func _apply_pose(p: Node, id: Variant, drawn_a: Dictionary, drawn_b: Dictionary, drawn_alpha: float) -> void:
-	if drawn_a.is_empty() and drawn_b.is_empty():
-		return
-	var pa: Variant = drawn_a.get(id)
-	var pb: Variant = drawn_b.get(id)
-	if pa == null and pb == null:
-		return
-	apply_pose_fn.call(p, pb if pa == null else pa, pa if pb == null else pb, drawn_alpha)
+	var native := stage()
+	return native.call(&"view", self) if native != null else [] # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 
 
 ## The camera for a [method pose] result: the killer's eye, or behind the killer looking at the victim.
@@ -503,11 +420,6 @@ func restore_bodies() -> void:
 		if is_instance_valid(p) and restore_body_fn.is_valid():
 			restore_body_fn.call(p, touched[p])
 	touched.clear()
-
-
-func _place(p: Node, feet: Vector3, yaw: float, shown: bool, pitch: float, speed: float) -> void:
-	if place_body_fn.is_valid():
-		place_body_fn.call(p, feet, yaw, shown, pitch, speed, touched)
 
 
 func _on_finished(skipped: bool) -> void:

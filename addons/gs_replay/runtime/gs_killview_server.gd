@@ -38,6 +38,13 @@ var _now: float = 0.0
 var _recording := false
 
 
+## GameSpice Sim's class that records a tick's eyes in one call, reached by name.
+const NATIVE_EYES_CLASS := &"GSSimKillViewEyes"
+
+var _eyes: Object = null
+var _asked := false
+
+
 func _init(p_rules: GSKillViewRules = null) -> void:
 	rules = p_rules if p_rules != null else GSKillViewRules.new()
 	ring = GSKillViewRing.new(rules)
@@ -69,8 +76,14 @@ func record(time: float) -> void:
 	_recording = true
 	var eyes: Array = eyes_fn.call()
 	_recording = false
-	for e: Dictionary in eyes:
-		var _noted := ring.record(e["id"], time, e["transform"], float(e.get("fov", default_fov)), e.get("cursor", Vector2(0.5, 0.5)), e.get("aux", PackedFloat32Array()))
+	if _eyes == null and not _asked:
+		_asked = true
+		if ClassDB.class_exists(NATIVE_EYES_CLASS):
+			_eyes = ClassDB.instantiate(NATIVE_EYES_CLASS)
+		else:
+			push_error("The kill view records through GameSpice Sim's %s, which is not loaded." % NATIVE_EYES_CLASS)
+	if _eyes != null:
+		var _kept: int = _eyes.call(&"record", ring, time, eyes, default_fov, ring.track_cap()) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a tick)
 
 
 ## For [member eyes_fn]: whether the ring keeps [param id]'s eye at this [method record]'s time, so

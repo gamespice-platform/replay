@@ -4,7 +4,7 @@ Match demos: what a dedicated server authoritatively decided, recorded as tick-s
 
 Read the family [CLAUDE.md](../../CLAUDE.md) first; this file is only what is specific to replays.
 
-**The distributable is `addons/gs_replay/`.** It requires [GameSpice Core](../gs-core) and nothing else (`ln -s ../../gs-core/addons/gs_core addons/gs_core`, gitignored). gs-server and gs-net are reached by duck typing.
+**The distributable is `addons/gs_replay/`.** It requires [GameSpice Core](../gs-core) and nothing else (`ln -s ../../gs-core/addons/gs_core addons/gs_core`, gitignored). The kill view and the killcam run in GameSpice Sim, asked by name: without its library they record and replay nothing (one error). gs-server and gs-net are reached by duck typing.
 
 ## Read before
 

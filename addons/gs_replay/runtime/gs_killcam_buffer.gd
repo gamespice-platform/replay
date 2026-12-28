@@ -1,147 +1,119 @@
 class_name GSKillcamBuffer
 extends RefCounted
-
 ## The last few seconds of what a client drew, in memory, for a killcam: timed frames and events.
-## Opaque Dictionaries, ordered and bounded here; uncompressed so any instant samples cheaply.
+## Opaque Dictionaries, ordered and bounded in gs-sim (GSSimKillcamRing); uncompressed so any instant samples cheaply.
+## Without the native library nothing is held and nothing replays.
+
+const _DYNAMIC := &"GSSimKillcamRing"
 
 ## How far back frames and events are kept, seconds.
-var window_seconds: float = 8.0
-
+var window_seconds: float = 8.0:
+	set(v):
+		window_seconds = v
+		if _ring != null:
+			_ring.set(&"window_seconds", v)
 ## The most frames held, whatever their spacing (a 240 Hz display would otherwise fill it).
-var max_frames: int = 1024
-
+var max_frames: int = 1024:
+	set(v):
+		max_frames = v
+		if _ring != null:
+			_ring.set(&"max_frames", v)
 ## The most events held.
-var max_events: int = 64
+var max_events: int = 64:
+	set(v):
+		max_events = v
+		if _ring != null:
+			_ring.set(&"max_events", v)
 
-var _times := PackedFloat64Array()
-var _frames: Array[Dictionary] = []
-var _events: Array[Dictionary] = []
-var _refused: int = 0
+static var _asked: bool = false
+
+var _ring: RefCounted = null
+
+
+func _init() -> void:
+	if ClassDB.class_exists(_DYNAMIC):
+		_ring = ClassDB.instantiate(_DYNAMIC)
+	elif not _asked:
+		_asked = true
+		push_error("gs-replay: the killcam needs the gs-sim native library; nothing is recorded")
 
 
 ## Adds what was drawn at [param time]. A time not after the last frame's is refused (false).
 func push_frame(time: float, frame: Dictionary) -> bool:
-	if not _times.is_empty() and time <= _times[_times.size() - 1]:
-		_refused += 1
-		return false
-	_times.append(time)
-	_frames.append(frame)
-	_evict(time)
-	return true
+	return _ring != null and bool(_ring.call(&"push", time, frame)) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 
 
 ## Remembers that [param kind] happened at [param time] (a kill, a shot), with its data.
 func note_event(time: float, kind: StringName, data: Dictionary = {}) -> void:
-	_events.append({"time": time, "kind": kind, "data": data})
-	_evict(maxf(time, newest_time()))
+	if _ring != null:
+		_ring.call(&"note", time, kind, data)
 
 
 ## The newest event of [param kind] as {time, kind, data}, or {} if none is held. With a [param field], only an
 ## event whose data holds [param value] there.
 func last_event(kind: StringName, field: String = "", value: Variant = null) -> Dictionary:
-	for i in range(_events.size() - 1, -1, -1):
-		var e := _events[i]
-		if e["kind"] == kind and (field.is_empty() or (e["data"] as Dictionary).get(field) == value):
-			return e
-	return {}
+	return _ring.call(&"last_event", kind, field, value) if _ring != null else {}
 
 
 ## Events from [param from] to [param to], inclusive, oldest first.
 func events_between(from: float, to: float, kind: StringName = &"") -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for e in _events:
-		var t: float = e["time"]
-		if t >= from and t <= to and (kind == &"" or e["kind"] == kind):
-			out.append(e)
+	if _ring != null:
+		out.assign(_ring.call(&"events_between", from, to, kind))
 	return out
 
 
 ## Frames from [param from] to [param to], inclusive, as {time, frame}, oldest first.
 func frames_between(from: float, to: float) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	for i in range(_times.bsearch(from, true), _times.size()):
-		if _times[i] > to:
-			break
-		out.append({"time": _times[i], "frame": _frames[i]})
+	if _ring != null:
+		out.assign(_ring.call(&"frames_between", from, to))
 	return out
 
 
 ## The two frames around [param time] and how far between them it is:
 ## {time, a, b, alpha}. Before the first frame or after the last it clamps; {} when empty.
 func sample(time: float) -> Dictionary:
-	if _times.is_empty():
-		return {}
-	var i := _times.bsearch(time, false)
-	if i <= 0:
-		return {"time": time, "a": _frames[0], "b": _frames[0], "alpha": 0.0}
-	if i >= _times.size():
-		var last := _frames[_frames.size() - 1]
-		return {"time": time, "a": last, "b": last, "alpha": 1.0}
-	var ta := _times[i - 1]
-	var tb := _times[i]
-	return {
-		"time": time, "a": _frames[i - 1], "b": _frames[i],
-		"alpha": clampf((time - ta) / maxf(tb - ta, 0.000001), 0.0, 1.0),
-	}
+	return _ring.call(&"sample", time) if _ring != null else {} # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
 
 
 func oldest_time() -> float:
-	return _times[0] if not _times.is_empty() else 0.0
+	return _ring.call(&"oldest") if _ring != null else 0.0
 
 
 func newest_time() -> float:
-	return _times[_times.size() - 1] if not _times.is_empty() else 0.0
+	return _ring.call(&"newest") if _ring != null else 0.0
 
 
 ## Whether frames are held from [param from] to [param to].
 func covers(from: float, to: float) -> bool:
-	return not _times.is_empty() and oldest_time() <= from and newest_time() >= to
+	return frame_count() > 0 and oldest_time() <= from and newest_time() >= to
 
 
 func frame_count() -> int:
-	return _frames.size()
+	return _ring.call(&"frame_count") if _ring != null else 0
 
 
 func event_count() -> int:
-	return _events.size()
+	return _ring.call(&"event_count") if _ring != null else 0
 
 
 func clear() -> void:
-	_times.clear()
-	_frames.clear()
-	_events.clear()
-
-
-# One frame at or before the window's start is kept, so its first instant can still be sampled.
-func _evict(now: float) -> void:
-	var cut := now - window_seconds
-	var drop := 0
-	while drop + 1 < _times.size() and _times[drop + 1] <= cut:
-		drop += 1
-	drop = maxi(drop, _times.size() - max_frames)
-	# Usually one frame per push: remove_at(0) moves the tail down in place, where slice() allocates and copies
-	# (and counts every element again) all of the window, at every drawn frame of every recorded body.
-	if drop > 8:
-		_times = _times.slice(drop)
-		_frames = _frames.slice(drop)
-	else:
-		for _i in drop:
-			_times.remove_at(0)
-			_frames.remove_at(0)
-	while not _events.is_empty() and (float(_events[0]["time"]) < cut or _events.size() > max_events):
-		_events.pop_front()
+	if _ring != null:
+		_ring.call(&"clear")
 
 
 func describe() -> Dictionary:
 	return {
-		"frames": _frames.size(), "events": _events.size(), "refused": _refused,
+		"frames": frame_count(), "events": event_count(), "refused": int(_ring.get(&"refused")) if _ring != null else 0,
 		"from": oldest_time(), "to": newest_time(), "window_seconds": window_seconds,
 	}
 
 
 func describe_lines() -> PackedStringArray:
+	var d := describe()
 	return PackedStringArray([
 		"killcam buffer: %d frame(s) %.2f-%.2f s, %d event(s), window %.1f s, %d refused" % [
-			_frames.size(), oldest_time(), newest_time(), _events.size(), window_seconds, _refused,
+			d["frames"], d["from"], d["to"], d["events"], window_seconds, d["refused"],
 		],
 	])

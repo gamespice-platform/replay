@@ -379,11 +379,15 @@ func _test_freed_body() -> void:
 	var h := GSKillcamHost.new()
 	h.no_id = &""
 	h.player_for_fn = func(id: StringName) -> Variant: return by_id.get(id)
-	_check(h._cached_player(&"k") == first, "a body is found and cached")
+	var row := {&"k": [Vector3.ZERO, 0.0, 0.0, true, 1.6]}
+	var sample := {"a": row, "b": row, "alpha": 0.0}
+	h.pose(sample, &"", &"")
+	_check(h._nodes.get(&"k") == first, "a body is found and cached")
 	# `is` before is_instance_valid on a freed body is a script error that aborts the lookup (FC headless_sim_host, #12480).
 	first.free()
 	by_id[&"k"] = second
-	_check(h._cached_player(&"k") == second, "a cached body freed since is looked up again")
+	h.pose(sample, &"", &"")
+	_check(h._nodes.get(&"k") == second, "a cached body freed since is looked up again")
 	var gone := FakeBody.new()
 	gone.free()
 	by_id[&"k"] = gone

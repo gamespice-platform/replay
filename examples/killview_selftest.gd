@@ -3,8 +3,8 @@ extends Node
 ## The kill view: nothing is recorded while off, a killer's view (a bot's too) is cut into a clip the
 ## victim plays slowed at the kill, Space skips and respawns, and the cvars drive all of it.
 
-const SECTIONS := 12
-const CHECKS := 105
+const SECTIONS := 11
+const CHECKS := 101
 const STEP := 1.0 / 60.0
 
 var _passed := 0
@@ -25,7 +25,6 @@ func _ready() -> void:
 	_test_solo()
 	_test_client()
 	_test_pov()
-	_test_native_rows()
 	_test_due()
 
 	print("")
@@ -463,73 +462,15 @@ func _test_pov() -> void:
 	_done()
 
 
-func _test_native_rows() -> void:
-	_section("gs-sim's native track keeps the script's rows to the bit")
-	var native := GSKillViewRing.native_track_available()
-	if not native:
-		print("   (gs-sim's %s is not loaded: the script path only)" % GSKillViewRing.NATIVE_TRACK_CLASS)
-	var rules := _rules(true)
-	rules.include_cursor = true
-	var was := GSKillViewRing.native_track
-	GSKillViewRing.native_track = false
-	var script_ring := GSKillViewRing.new(rules)
-	var script_out := _record_seeded(script_ring)
-	GSKillViewRing.native_track = true
-	var native_ring := GSKillViewRing.new(rules)
-	var native_out := _record_seeded(native_ring)
-	GSKillViewRing.native_track = was
-	var kinds := {}
-	for id: Variant in native_ring._tracks:
-		kinds[native_ring._tracks[id].get_class() if native_ring._tracks[id].get_script() == null else "script"] = true
-	_check(kinds.has(String(GSKillViewRing.NATIVE_TRACK_CLASS)) == native and kinds.size() == 1,
-			"the native class holds every track when loaded (%s)" % str(kinds.keys()))
-	_check(script_out == native_out, "both take and drop the same samples (%d taken)" % script_out.count(true))
-	var differ := 0
-	var rows := 0
-	for id: Variant in script_ring._tracks:
-		var a: Object = script_ring._tracks[id]
-		var b: Object = native_ring._tracks.get(id)
-		if b == null or a.samples() != b.samples():
-			differ += 1
-			continue
-		for i: int in a.samples():
-			rows += 1
-			var ta: float = a.time_at(i)
-			var tb: float = b.time_at(i)
-			var ra: PackedFloat32Array = a.row_at(i)
-			var rb: PackedFloat32Array = b.row_at(i)
-			if ra.to_byte_array() != rb.to_byte_array() or var_to_bytes(ta) != var_to_bytes(tb):
-				differ += 1
-	_check(differ == 0 and rows > 1000, "every row and time is the same bits (%d rows, %d differ)" % [rows, differ])
-	_done()
-
-
 func _test_due() -> void:
-	_section("The rate check from the cached newest time keeps the samples the tracks' own check does")
+	_section("The rate check keeps one sample a period, and eye_due() agrees with it")
 	var rules := _rules(true)
 	rules.include_cursor = true
-	var was := GSKillViewRing.cache_newest
-	GSKillViewRing.cache_newest = false
-	var asked := GSKillViewRing.new(rules)
-	var asked_out := _record_seeded(asked)
-	GSKillViewRing.cache_newest = true
-	var cached := GSKillViewRing.new(rules)
-	var cached_out := _record_seeded(cached)
-	_check(asked_out == cached_out and asked_out.count(false) > 100, "both take and drop the same samples (%d taken, %d dropped)" % [asked_out.count(true), asked_out.count(false)])
-	var differ := 0
-	for id: Variant in asked._tracks:
-		var a: Object = asked._tracks[id]
-		var b: Object = cached._tracks.get(id)
-		if b == null or a.samples() != b.samples():
-			differ += 1
-			continue
-		for i: int in a.samples():
-			if a.row_at(i).to_byte_array() != b.row_at(i).to_byte_array() or var_to_bytes(a.time_at(i)) != var_to_bytes(b.time_at(i)):
-				differ += 1
-	_check(differ == 0 and asked.entity_count() == cached.entity_count(), "every row and time is the same bits (%d differ)" % differ)
-	cached.forget("e0")
-	_check(cached.is_due("e0", 0.0) and not cached.is_due(1, 400.0 / 60.0), "a forgotten entity is due at once, a fresh sample holds the next back")
-	GSKillViewRing.cache_newest = was
+	var ring := GSKillViewRing.new(rules)
+	var out := _record_seeded(ring)
+	_check(out.count(true) > 1000 and out.count(false) > 100, "samples too soon are dropped (%d taken, %d dropped)" % [out.count(true), out.count(false)])
+	ring.forget("e0")
+	_check(ring.is_due("e0", 0.0) and not ring.is_due(1, 400.0 / 60.0), "a forgotten entity is due at once, a fresh sample holds the next back")
 	# The server's eye_due(): an eyes_fn that builds only due eyes records what one building every eye does.
 	var built := [0]
 	var lazy := GSKillViewServer.new(_rules(true))
