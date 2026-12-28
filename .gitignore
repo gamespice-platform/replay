@@ -25,3 +25,5 @@ Thumbs.db
 
 # Sibling addons linked for local suites (absolute links must never be tracked; CI resolves them from addons.lock):
 /addons/gs_save
+# gs-sim: the native library this addon calls (built by its ci/install.sh).
+/addons/gs_sim
