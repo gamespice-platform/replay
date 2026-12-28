@@ -467,8 +467,8 @@ func _test_due() -> void:
 	var rules := _rules(true)
 	rules.include_cursor = true
 	var ring := GSKillViewRing.new(rules)
-	var out := _record_seeded(ring)
-	_check(out.count(true) > 1000 and out.count(false) > 100, "samples too soon are dropped (%d taken, %d dropped)" % [out.count(true), out.count(false)])
+	var kept := _record_seeded(ring)
+	_check(kept.count(true) > 1000 and kept.count(false) > 100, "samples too soon are dropped (%d taken, %d dropped)" % [kept.count(true), kept.count(false)])
 	ring.forget("e0")
 	_check(ring.is_due("e0", 0.0) and not ring.is_due(1, 400.0 / 60.0), "a forgotten entity is due at once, a fresh sample holds the next back")
 	# The server's eye_due(): an eyes_fn that builds only due eyes records what one building every eye does.
