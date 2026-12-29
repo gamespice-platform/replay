@@ -12,6 +12,12 @@ A record is a tick, a channel name and a payload: raw bytes, or any plain value 
 | Small files | Chunks are compressed (zstd by default). A file that reaches its size limit is finished cleanly. |
 | "Save that" | The most recent play is kept in memory and any part of it can be written out as a normal replay. |
 
+## What it looks like
+
+![The killcam banner](https://raw.githubusercontent.com/gamespice-platform/replay/main/docs/killcam.jpg)
+
+The killcam banner, in a demo scene with placeholder data.
+
 ## Install / Getting started
 
 1. Get [Godot 4.7](https://godotengine.org/download).
