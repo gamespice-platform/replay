@@ -12,5 +12,6 @@ extends RefCounted
 # 16: GSKillcamHost.poses_fn / poses_for / unchanged_for (many bodies' poses in one call).
 # 17: GSKillcamHost.draw_fn / place_for / apply_for / event_for (many bodies drawn in one call).
 # 18: the kill view and killcam run in gs-sim (GSSimKillViewEyes, GSSimKillcamStage); GSKillViewRing.native_track and cache_newest are gone.
-const LEVEL := 18
+# 19: the killcam's clock and the kill view's frame run in gs-sim (GSSimKillcam, GSSimKillViewSolo); GSKillViewClip.view_at is gone.
+const LEVEL := 19
 const OLDEST := 1

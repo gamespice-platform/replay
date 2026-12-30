@@ -32,6 +32,9 @@ var auto_process: bool = true
 
 var killcam: GSKillcam = null
 
+## Turns each replayed instant into [signal moment], [signal state] and [signal view].
+var _frames: RefCounted = GSNativeHooks.make(&"GSSimKillcam", "no kill view plays")
+
 
 func _init(p_rules: GSKillViewRules = null) -> void:
 	rules = p_rules if p_rules != null else GSKillViewRules.new()
@@ -50,7 +53,8 @@ func play_clip(clip: Dictionary, info: Dictionary = {}) -> GSResult:
 		return made.wrap("The kill view clip is unusable.")
 	if killcam == null:
 		killcam = GSKillcam.new()
-		killcam.frame_drawn.connect(_on_frame)
+		if _frames != null:
+			killcam.frame_drawn.connect(Callable(_frames, &"show").bind(self))
 		killcam.finished.connect(_on_finished)
 		add_child(killcam)
 	killcam.auto_process = auto_process
@@ -73,13 +77,6 @@ func play_clip(clip: Dictionary, info: Dictionary = {}) -> GSResult:
 func advance(delta: float) -> void:
 	if killcam != null:
 		killcam.advance(delta)
-
-
-func _on_frame(sample: Dictionary) -> void:
-	moment.emit(float(sample.get("time", 0.0)))
-	var v := GSKillViewClip.view_at(sample)
-	state.emit(v["aux"])
-	view.emit(v["transform"], v["fov"], v["cursor"], v["has_cursor"])
 
 
 func _on_finished(skipped: bool) -> void:

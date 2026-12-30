@@ -17,6 +17,8 @@ var tick_fn: Callable = Callable()
 
 var server: GSKillViewServer = null
 
+var _native: RefCounted = GSNativeHooks.make(&"GSSimKillViewSolo", "no kill view records or plays")
+
 
 func _init(p_server: GSKillViewServer = null) -> void:
 	server = p_server if p_server != null else GSKillViewServer.new()
@@ -29,14 +31,8 @@ func enabled() -> bool:
 
 ## Records this tick and delivers the local player's ready clip. Call once per game tick.
 func tick(tick_number: int) -> void:
-	if not enabled():
-		return
-	var now := float(tick_number) / float(server.tick_rate)
-	server.record(now)
-	var me: Variant = local_id_fn.call() if local_id_fn.is_valid() else null
-	for ready: Dictionary in server.collect(now, tick_number):
-		if me != null and ready["victim"] == me and deliver_fn.is_valid():
-			deliver_fn.call(ready["clip"], ready["info"])
+	if _native != null:
+		_native.tick(self, tick_number)
 
 
 ## A death, stamped with the current tick ([member tick_fn]) unless [param time] is given.

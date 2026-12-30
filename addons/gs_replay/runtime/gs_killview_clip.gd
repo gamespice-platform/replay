@@ -2,7 +2,7 @@ class_name GSKillViewClip
 extends RefCounted
 
 ## Reads a killer-view clip (from [method GSKillViewRing.clip_for]) as a [GSKillcamBuffer]
-## whose frames are {p, q, fov, cur, aux}, and turns a [GSKillcam] sample back into a view.
+## whose frames are {p, q, fov, cur, aux}; [code]GSSimKillcam.view_at[/code] turns a sample of it back into a view.
 
 ## Kill event kind in the buffer; the kill is at time 0.
 const KIND_KILL := &"kill"
@@ -44,23 +44,6 @@ static func to_buffer(clip: Dictionary) -> GSResult:
 			return GSResult.fail(GSError.CODE_PARSE, "A kill view clip out of time order.")
 	buffer.note_event(0.0, KIND_KILL, {"killer": clip.get("killer"), "info": clip.get("info", {})})
 	return GSResult.success(buffer)
-
-
-## The view at a [GSKillcam] sample: {transform, fov, cursor, has_cursor, aux}; cursor is in 0..1,
-## aux is the earlier sample's (a held weapon does not blend).
-static func view_at(sample: Dictionary) -> Dictionary:
-	var a: Dictionary = sample["a"]
-	var b: Dictionary = sample["b"]
-	var t := float(sample["alpha"])
-	var q: Quaternion = (a["q"] as Quaternion).slerp(b["q"], t)
-	var cursor: Vector2 = (a["cur"] as Vector2).lerp(b["cur"], t)
-	return {
-		"transform": Transform3D(Basis(q), (a["p"] as Vector3).lerp(b["p"], t)),
-		"fov": lerpf(a["fov"], b["fov"], t),
-		"cursor": cursor,
-		"has_cursor": (a["cur"] as Vector2).x >= 0.0,
-		"aux": a["aux"],
-	}
 
 
 ## A clip and its info as one event body of at most [param max_bytes]; a long clip is thinned

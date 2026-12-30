@@ -2,7 +2,8 @@ class_name GSKillcam
 extends Node
 
 ## A killcam: replays a [GSKillcamBuffer] around one kill, slowed at the moment, skippable.
-## Owns the clock, draws nothing: each frame emits [signal frame_drawn] with the buffer's sample.
+## Draws nothing: each frame emits [signal frame_drawn] with the buffer's sample. The clock is GameSpice Sim's
+## ([code]GSSimKillcam[/code]), on a node of its own under this one; without the library no killcam plays.
 ## [method play] may precede the post-kill frames; it waits up to [member post_seconds] plus a margin.
 
 const CHANNEL := "replay"
@@ -44,7 +45,7 @@ signal finished(skipped: bool)
 ## Whether the player may skip (input or the banner's button); off hides the button.
 @export var skip_allowed: bool = true
 
-## Advance in [method _process]; off for a test that calls [method advance] itself.
+## Advance on every drawn frame; off for a test that calls [method advance] itself.
 @export var auto_process: bool = true
 
 ## Build and show a [GSKillcamBanner] when none is assigned.
@@ -72,11 +73,12 @@ var _waited: float = 0.0
 var _elapsed: float = 0.0
 # Seconds since the first frame was drawn; [member _elapsed] counts the wait too, for the budget.
 var _shown: float = 0.0
+var _clock: RefCounted = GSNativeHooks.make(&"GSSimKillcam", "no killcam plays")
 
 
-func _process(delta: float) -> void:
-	if auto_process and state != State.IDLE:
-		advance(delta)
+func _init() -> void:
+	if _clock != null:
+		add_child(_clock.ticker(self), false, Node.INTERNAL_MODE_FRONT)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -103,8 +105,8 @@ func is_active() -> bool:
 ## banner (title, killer, victim, weapon, hint). Fails with CODE_STATE when disabled, already
 ## running, or the buffer holds nothing from before the kill.
 func play(p_buffer: GSKillcamBuffer, kill: Dictionary, info: Dictionary = {}) -> GSResult:
-	if not enabled():
-		return GSResult.fail(GSError.CODE_STATE, "The killcam is disabled (max_seconds 0).")
+	if not enabled() or _clock == null:
+		return GSResult.fail(GSError.CODE_STATE, "The killcam is disabled (max_seconds 0, or no GameSpice Sim).")
 	if state != State.IDLE:
 		return GSResult.fail(GSError.CODE_STATE, "A killcam is already running.")
 	if p_buffer == null or kill.is_empty() or not kill.has("time"):
@@ -131,24 +133,14 @@ func play(p_buffer: GSKillcamBuffer, kill: Dictionary, info: Dictionary = {}) ->
 		if banner.skip_button != null:
 			banner.skip_button.visible = skip_allowed
 	GSLog.debug(CHANNEL, "killcam waiting for the frames after the kill", {"kill_time": kill_time})
-	_try_start()
+	_clock.try_start(self)
 	return GSResult.success()
 
 
 ## Moves the replay on by [param delta] real seconds.
 func advance(delta: float) -> void:
-	_elapsed += delta
-	if state == State.WAITING:
-		_waited += delta
-		_try_start()
-		return
-	if state != State.PLAYING:
-		return
-	_shown += delta
-	_pos = minf(_pos + delta * speed_at(_pos), _to)
-	_emit_frame()
-	if _pos >= _to or _elapsed >= max_seconds:
-		_finish(false)
+	if _clock != null:
+		_clock.advance(self, delta)
 
 
 ## A player's skip: honoured only while [member skip_allowed].
@@ -164,15 +156,12 @@ func skip() -> void:
 
 ## The playback speed at replayed instant [param t].
 func speed_at(t: float) -> float:
-	return slow_scale if absf(t - _kill_time) <= slow_seconds else 1.0
+	return _clock.speed_at(self, t) if _clock != null else 1.0
 
 
 ## Real seconds it takes to replay from [param from] to [param to] around [param kill_time].
 func wall_seconds(from: float, to: float, kill_time: float) -> float:
-	var slow_from := maxf(from, kill_time - slow_seconds)
-	var slow_to := minf(to, kill_time + slow_seconds)
-	var slowed := maxf(slow_to - slow_from, 0.0)
-	return (to - from - slowed) + slowed / slow_scale
+	return _clock.wall_seconds(self, from, to, kill_time) if _clock != null else 0.0
 
 
 ## The replayed span, [from, to], once playing.
@@ -190,39 +179,6 @@ func kill() -> Dictionary:
 
 func progress() -> float:
 	return 0.0 if _to <= _from else clampf((_pos - _from) / (_to - _from), 0.0, 1.0)
-
-
-func _try_start() -> void:
-	var wanted_end := _kill_time + post_seconds
-	var budget_left := max_seconds - _elapsed
-	# Waits past post_seconds only by a margin: a stalled stream must not hold the match's end.
-	if wait_for_frames and buffer.newest_time() < wanted_end and _waited < post_seconds + 0.5 and budget_left > 0.5:
-		return
-	_to = minf(wanted_end, buffer.newest_time())
-	_from = maxf(_kill_time - pre_seconds, buffer.oldest_time())
-	# Over budget, start later rather than cut the kill off.
-	while _from < _kill_time and wall_seconds(_from, _to, _kill_time) > budget_left:
-		_from = minf(_from + 0.1, _kill_time)
-	if _to <= _from or budget_left <= 0.0:
-		_finish(true)
-		return
-	_pos = _from
-	state = State.PLAYING
-	GSLog.debug(CHANNEL, "killcam playing", {
-		"from": _from, "to": _to, "kill_time": _kill_time,
-		"wall_seconds": wall_seconds(_from, _to, _kill_time),
-	})
-	started.emit(_kill)
-	_emit_frame()
-
-
-func _emit_frame() -> void:
-	var s := buffer.sample(_pos)
-	s["kill_time"] = _kill_time
-	s["progress"] = progress()
-	if banner != null:
-		banner.set_progress(s["progress"])
-	frame_drawn.emit(s)
 
 
 func _finish(skipped: bool) -> void:

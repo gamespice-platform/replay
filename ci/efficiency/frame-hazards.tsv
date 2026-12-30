@@ -1,3 +1,2 @@
 # frame-hazards
 # Baselines only shrink: scripts/<gate> --update lowers or drops entries and refuses to add.
-addons/gs_replay/runtime/gs_replay_player.gd::_load_chunk::string_build	1

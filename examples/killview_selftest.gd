@@ -94,7 +94,7 @@ func _test_record_and_deliver() -> void:
 		"it starts the lead-in before the kill (%.2f)" % buffer.oldest_time())
 	_check(buffer.newest_time() >= rules.post_seconds - 0.05, "and runs the post seconds past it (%.2f)" % buffer.newest_time())
 	_check(buffer.frame_count() <= 4 * rules.record_hz + 3, "and is small (%d frames)" % buffer.frame_count())
-	var at_kill := GSKillViewClip.view_at(buffer.sample(0.0))
+	var at_kill: Dictionary = ClassDB.instantiate(&"GSSimKillcam").view_at(buffer.sample(0.0))
 	_check(absf((at_kill["transform"] as Transform3D).origin.x - 10.0) < 0.1, "the camera is the killer's at the kill")
 	_check(is_equal_approx(at_kill["fov"], 75.0) and at_kill["has_cursor"], "with their fov and crosshair")
 	_check(not GSKillViewClip.to_buffer({"v": 1, "f": PackedFloat32Array([1.0, 2.0])}).ok, "a malformed clip is refused")
@@ -238,7 +238,7 @@ func _test_cvars() -> void:
 	var clip := _clip(rules)
 	_check(clip["cursor"] == false, "with the cursor off the clip says so")
 	var buffer: GSKillcamBuffer = GSKillViewClip.to_buffer(clip).value
-	_check(not GSKillViewClip.view_at(buffer.sample(0.0))["has_cursor"], "and the replay draws no crosshair")
+	_check(not ClassDB.instantiate(&"GSSimKillcam").view_at(buffer.sample(0.0))["has_cursor"], "and the replay draws no crosshair")
 	var flat: PackedFloat32Array = clip["f"]
 	_check(flat[9] == 0.0 and flat[10] == 0.0, "because the server never sent it")
 	_done()
