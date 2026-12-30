@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # GSKillcamHost
 
 The final killcam a game plays at the match's end, from what the client already drew (no new traffic). It wraps `GSKillcamBuffer` and `GSKillcam`, and was a ~250-line fork in each game; what differs between games is a hook.

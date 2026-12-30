@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # History
 
 What building and arming the suite found. The lessons that still apply are rules in [CLAUDE.md](../CLAUDE.md) and [design.md](design.md).

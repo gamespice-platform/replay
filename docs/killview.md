@@ -1,3 +1,5 @@
+<p align="right"><a href="../README.md">← Back to README</a></p>
+
 # The kill view
 
 When a player dies they see the replay of their killer's view (camera, fov and crosshair), then the respawn flow resumes. Reuses `GSKillcam` (clock, slow-motion, banner, skip) and `GSKillcamBuffer`; the new parts only record and carry the killer's view. It is a different thing from the killcam of what a client already drew: the victim never drew the killer's eyes, so the server records them.

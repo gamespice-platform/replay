@@ -150,6 +150,7 @@ The whole collection is at [zeesgames.com](https://zeesgames.com).
 - [`docs/design.md`](docs/design.md): design.
 - [`docs/killview.md`](docs/killview.md): the kill view.
 - [`docs/killcam-host.md`](docs/killcam-host.md): `GSKillcamHost`.
+- [`docs/history.md`](docs/history.md): What building and arming the suite found.
 
 ## Status
 
