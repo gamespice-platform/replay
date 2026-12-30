@@ -52,11 +52,7 @@ func play_clip(clip: Dictionary, info: Dictionary = {}) -> GSResult:
 	if not made.ok:
 		return made.wrap("The kill view clip is unusable.")
 	if killcam == null:
-		killcam = GSKillcam.new()
-		if _frames != null:
-			killcam.frame_drawn.connect(Callable(_frames, &"show").bind(self))
-		killcam.finished.connect(_on_finished)
-		add_child(killcam)
+		_build_killcam()
 	killcam.auto_process = auto_process
 	killcam.wait_for_frames = false
 	killcam.max_seconds = rules.seconds
@@ -77,6 +73,14 @@ func play_clip(clip: Dictionary, info: Dictionary = {}) -> GSResult:
 func advance(delta: float) -> void:
 	if killcam != null:
 		killcam.advance(delta)
+
+
+func _build_killcam() -> void:
+	killcam = GSKillcam.new()
+	if _frames != null:
+		killcam.frame_drawn.connect(Callable(_frames, &"show").bind(self))
+	killcam.finished.connect(_on_finished)
+	add_child(killcam)
 
 
 func _on_finished(skipped: bool) -> void:
