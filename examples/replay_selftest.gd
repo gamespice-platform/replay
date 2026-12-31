@@ -709,8 +709,8 @@ func _test_limits() -> void:
 
 func _test_user_cfg() -> void:
 	_section("replay.yml: defaults, file, user tier, schema")
-	var base := "user://cfg/addons/gs_replay"
-	var user := "user://cfg/user/addons/gs_replay"
+	var base := "user://cfg/addon/gs_replay"
+	var user := "user://cfg/user/addon/gs_replay"
 	GSPaths.remove_tree(base)
 	GSPaths.remove_tree(user)
 	GSAddonConfig.set_user_tier(false)
