@@ -21,6 +21,7 @@ class Mover extends GSNetBehaviour:
 	var position: Vector3 = Vector3.ZERO
 	var health: int = 100
 
+	@warning_ignore("native_method_override")
 	func _register_net_vars() -> void:
 		replicate(&"position", GSNetVar.Type.VECTOR3_POSITION)
 		replicate(&"health", GSNetVar.Type.UINT).bits(8)
