@@ -1,5 +1,5 @@
 class_name GSKillcam
-extends Node
+extends GSSimKillcamNode
 
 ## A killcam: replays a [GSKillcamBuffer] around one kill, slowed at the moment, skippable.
 ## Draws nothing: each frame emits [signal frame_drawn] with the buffer's sample. The clock is GameSpice Sim's
@@ -81,18 +81,6 @@ func _init() -> void:
 		add_child(_clock.ticker(self), false, Node.INTERNAL_MODE_FRONT)
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	if state == State.IDLE or event.is_echo() or _shown < skip_grace:
-		return
-	for action in skip_actions:
-		if InputMap.has_action(action) and event.is_action_pressed(action):
-			get_viewport().set_input_as_handled()
-			if skip_allowed:
-				GSLog.info(CHANNEL, "killcam skipped by a key", {"action": action, "shown": _shown})  # perf-lint: allow alloc once per skip
-			request_skip()
-			return
-
-
 func enabled() -> bool:
 	return max_seconds > 0.0
 
@@ -143,17 +131,6 @@ func advance(delta: float) -> void:
 		_clock.advance(self, delta)
 
 
-## A player's skip: honoured only while [member skip_allowed].
-func request_skip() -> void:
-	if skip_allowed:
-		skip()
-
-
-func skip() -> void:
-	if state != State.IDLE:
-		_finish(true)
-
-
 ## The playback speed at replayed instant [param t].
 func speed_at(t: float) -> float:
 	return _clock.speed_at(self, t) if _clock != null else 1.0
@@ -179,16 +156,6 @@ func kill() -> Dictionary:
 
 func progress() -> float:
 	return 0.0 if _to <= _from else clampf((_pos - _from) / (_to - _from), 0.0, 1.0)
-
-
-func _finish(skipped: bool) -> void:
-	state = State.IDLE
-	if banner != null:
-		if banner.skip_pressed.is_connected(request_skip):
-			banner.skip_pressed.disconnect(request_skip)
-		banner.dismiss()
-	GSLog.debug(CHANNEL, "killcam over", {"skipped": skipped})
-	finished.emit(skipped)
 
 
 func describe() -> Dictionary:

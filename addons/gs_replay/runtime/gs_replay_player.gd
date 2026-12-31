@@ -1,5 +1,5 @@
 class_name GSReplayPlayer
-extends Node
+extends GSSimReplayPlayerNode
 
 ## Plays a replay back: records emitted in tick order, at a speed, with pause and seek. It applies
 ## nothing; the game connects [signal state_reset], [signal record_played] and [signal finished].
@@ -45,11 +45,6 @@ var _rec_i: int = 0
 var _records: Array[GSReplayRecord] = []
 var _channels: Dictionary = {}
 var _played: int = 0
-
-
-func _process(_delta: float) -> void:
-	if auto_process:
-		poll()
 
 
 ## Plays [param p_file]. Nothing is emitted until [method play].
@@ -154,18 +149,6 @@ func position_tick() -> int:
 func played_count() -> int:
 	return _played
 
-
-
-## Advances by the time since the last poll and emits what falls due. Returns how many
-## records were emitted.
-func poll() -> int:
-	var now := _now()
-	var dt := now - _last_now
-	_last_now = now
-	if not _playing or _paused or _done or file == null:
-		return 0
-	_pos += maxf(dt, 0.0) * float(file.header.tick_rate) * _speed
-	return _play_to(floori(_pos))
 
 
 ## Advances by exactly [param ticks] regardless of the clock. Frame stepping.
