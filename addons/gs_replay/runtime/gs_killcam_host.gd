@@ -140,6 +140,7 @@ var camera: Camera3D = null
 
 # What [member id_of_fn] was made as: [member rows_fn] reads the id the same way.
 var _id_of_default: Callable = id_of_fn
+var _native_host := GSSimKillcam.new()
 var _previous_camera: Camera3D = null
 var _framing: GSKillcamFraming = null
 var _base_fov: float = 75.0
@@ -179,9 +180,9 @@ func _ready() -> void:
 	killcam.icon_provider = func(id: String) -> Texture2D:
 		return weapon_icon_fn.call(id) if weapon_icon_fn.is_valid() else null
 	add_child(killcam)
-	killcam.started.connect(_on_started)
-	killcam.frame_drawn.connect(_apply)
-	killcam.finished.connect(_on_finished)
+	killcam.started.connect(_native_host.host_started.bind(self))
+	killcam.frame_drawn.connect(_native_host.host_eye.bind(self))
+	killcam.finished.connect(_native_host.host_finished.bind(self))
 	camera = Camera3D.new()
 	camera.name = "KillcamCamera"
 	add_child(camera)
@@ -197,23 +198,14 @@ func is_playing() -> bool:
 ## next replay (a second death inside the buffer's window) would pose bodies where they stood in
 ## the first one.
 func frame() -> void:
-	if not is_playing() or killcam.state == GSKillcam.State.WAITING:
-		_record()
-	repose()
+	GSSimKillcam.host_frame(self)
 
 
 ## Redraws the last [method pose] over what presentation drew this frame. Skipped while the replay posing the
 ## bodies (this host's killcam, a kill view's [member GSKillViewClient.stage]) did so after it last frame: it
 ## runs later this frame too and draws over the redraw, which at 32 bodies is the whole cost of a pose.
 func repose() -> void:
-	var at := Engine.get_process_frames()
-	var drawn_later := _posed_after == at - 1
-	_reposed_at = at
-	if _again.is_empty() or drawn_later:
-		return
-	_reposing = true
-	var _posed := pose(_again[0], _again[1], _again[2])
-	_reposing = false
+	GSSimKillcam.host_repose(self)
 
 
 ## A kill this client was told about.
@@ -277,35 +269,6 @@ func _record() -> void:
 		stage.record_frame(self)
 
 
-func _on_started(_kill: Dictionary) -> void:
-	_previous_camera = get_viewport().get_camera_3d() if is_inside_tree() else null
-	if _previous_camera != null and _previous_camera != camera:
-		camera.fov = _previous_camera.fov
-		camera.cull_mask = _previous_camera.cull_mask | camera_cull_extra
-	_base_fov = camera.fov
-	if _framing != null:
-		_framing.reset()
-	camera.make_current()
-	for n: Variant in hide_while_playing:
-		if is_instance_valid(n) and (n as Object).get(&"visible") != null:
-			_hidden[n] = bool((n as Object).get(&"visible"))
-			(n as Object).set(&"visible", false)
-	GSLog.info(log_channel, "final killcam", killcam.describe())
-
-
-func _apply(s: Dictionary) -> void:
-	var data: Dictionary = killcam.kill()["data"]
-	var posed := pose(s, data.get("killer", no_id), data.get("victim", no_id))
-	if not camera.current:
-		camera.make_current()
-	if posed.has("eye"):
-		var v := place_camera(posed, _base_fov, get_process_delta_time())
-		camera.global_transform = v["transform"]
-		camera.fov = v["fov"]
-		if present_fn.is_valid():
-			present_fn.call({"camera": camera, "aux": posed.get("aux", PackedFloat32Array()), "fov": camera.fov, "behind": int(camera_mode_fn.call()) == GSKillViewRules.Camera.BEHIND})
-
-
 ## Poses every recorded body at [param time] on this client's own clock; see [method pose].
 func pose_at(time: float, killer_id: Variant, victim_id: Variant) -> Dictionary:
 	var s := buffer.sample(time)
@@ -315,45 +278,7 @@ func pose_at(time: float, killer_id: Variant, victim_id: Variant) -> Dictionary:
 ## Poses every body in sample [param s]; the killer's is drawn only when the camera is behind it.
 ## Returns {eye: the killer's eye Transform3D, target: the victim's chest} for what was recorded.
 func pose(s: Dictionary, killer_id: Variant, victim_id: Variant) -> Dictionary:
-	var a: Dictionary = s["a"]
-	var b: Dictionary = s["b"]
-	var alpha: float = s["alpha"]
-	var behind := int(camera_mode_fn.call()) == GSKillViewRules.Camera.BEHIND
-	var drawn := poses.sample(float(s["time"])) if apply_pose_fn.is_valid() and s.has("time") else {}
-	# Empty until the replay's first pose: that frame's current camera is still the game's, not the replay's.
-	var first := _again.is_empty()
-	if _again.size() != 3:
-		_again.resize(3)
-	_again[0] = s
-	_again[1] = killer_id
-	_again[2] = victim_id
-	if not _reposing and _reposed_at == Engine.get_process_frames():
-		_posed_after = _reposed_at
-	var out := {}
-	var cull := _cull_view() if cull_unseen and not first and not drawn.is_empty() and not (drawn["a"] as Dictionary).is_empty() else []
-	var all := _draw_in_one(drawn, cull)
-	var native := stage
-	if native == null:
-		return out
-	return native.call(&"pose", self, s, drawn, cull, [killer_id, victim_id, behind, _left, not all]) # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
-
-
-## Runs [member draw_fn] while the callables it stands in for are the ones set. True when every body is still to draw;
-## false when only those in [member _left] are.
-func _draw_in_one(drawn: Dictionary, cull: Array) -> bool: # perf-lint: allow untyped_array the view pose() already made
-	if not draw_fn.is_valid() or place_body_fn != place_for or apply_pose_fn != apply_for or event_fn != event_for:
-		return true
-	_left.clear()
-	var culled := int(draw_fn.call(self, drawn, cull, _left)) # perf-lint: allow dynamic_call one hook a frame, not one a body
-	poses_culled += maxi(culled, 0)
-	return culled < 0
-
-
-## [origin, forward, cos of the half-angle a body must be inside] of the camera last frame drew, or [] when none is
-## known.
-func _cull_view() -> Array:
-	var native := stage
-	return native.call(&"view", self) if native != null else [] # perf-lint: allow dynamic_call (gs-sim is asked by name; one call a frame)
+	return GSSimKillcam.host_pose(self, s, killer_id, victim_id)
 
 
 ## The camera for a [method pose] result: the killer's eye, or behind the killer looking at the victim.
@@ -366,26 +291,7 @@ func place_camera(posed: Dictionary, base_fov: float, delta: float) -> Dictionar
 
 ## Puts back every body a replay moved.
 func restore_bodies() -> void:
-	_again.clear()
-	_nodes.clear()
-	for p: Variant in touched:
-		if is_instance_valid(p) and restore_body_fn.is_valid():
-			restore_body_fn.call(p, touched[p])
-	touched.clear()
-
-
-func _on_finished(skipped: bool) -> void:
-	if present_fn.is_valid():
-		present_fn.call({})
-	restore_bodies()
-	for n: Variant in _hidden:
-		if is_instance_valid(n):
-			(n as Object).set(&"visible", _hidden[n])
-	_hidden.clear()
-	if _previous_camera != null and is_instance_valid(_previous_camera):
-		_previous_camera.make_current()
-	_previous_camera = null
-	over.emit(skipped)
+	GSSimKillcam.host_restore(self)
 
 
 func describe_lines() -> PackedStringArray:
