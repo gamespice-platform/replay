@@ -39,6 +39,7 @@ var _posed: Dictionary = {}
 var _previous_camera: Camera3D = null
 var _hidden: Dictionary = {}
 var _aux := PackedFloat32Array()
+var _native_view := GSSimKillcam.new()
 
 
 ## Builds the player, camera and crosshair under this node.
@@ -46,11 +47,11 @@ func setup(rules: GSKillViewRules) -> void:
 	kv = GSKillViewPlayer.new(rules)
 	kv.name = "KillView"
 	add_child(kv)
-	kv.moment.connect(_on_moment)
-	kv.state.connect(func(a: PackedFloat32Array) -> void: _aux = a)
-	kv.view.connect(_on_view)
-	kv.finished.connect(_on_finished)
-	kv.respawn_requested.connect(func() -> void: respawn_requested.emit())
+	kv.moment.connect(_native_view.view_moment.bind(self))
+	kv.state.connect(_native_view.view_state.bind(self))
+	kv.view.connect(_native_view.view_eye.bind(self))
+	kv.finished.connect(_native_view.view_finished.bind(self))
+	kv.respawn_requested.connect(_native_view.view_respawn.bind(self))
 	camera = Camera3D.new()
 	camera.name = "KillViewCamera"
 	add_child(camera)
@@ -71,98 +72,7 @@ func is_active() -> bool:
 ## Starts the replay of a server clip; [param info] may carry `killer`, `weapon`, `victim_id`.
 ## False when it did not start (off, already running, a bad clip).
 func play(clip: Dictionary, info: Dictionary) -> bool:
-	# A clip arriving mid-replay must not take over the running one's killer, victim and poses.
-	if kv == null or kv.is_active():
-		return false
-	# Nothing of the world shows while the loading gate is closed, a kill view included.
-	var gate: Variant = GSRegistry.get_service(&"gs_load_gate")
-	if gate is Node and (gate as Node).has_method(&"is_open") and not (gate as Node).call(&"is_open"):
-		GSLog.debug(CHANNEL, "no kill view", {"why": "still loading"})
-		return false
-	# Before play_clip: its first frame can already make the replay camera current.
-	var before := get_viewport().get_camera_3d()
-	_killer = int(clip.get("killer", 0))
-	_victim = int(info.get("victim_id", 0))
-	_kill_at = _kill_time(_killer, _victim)
-	_posed = {}
-	if _framing == null and kv.rules.camera == GSKillViewRules.Camera.BEHIND:
-		# Built here, ahead of the replay's first frame, which is already the heaviest one (the view switch).
-		_framing = GSKillcamFraming.new(camera.get_world_3d(), int(stage.get(&"world_mask")) if stage != null else 1)
-	if _framing != null:
-		_framing.reset()
-	var res := kv.play_clip(clip, info)
-	if not res.ok:
-		GSLog.debug(CHANNEL, "no kill view", {"why": res.error.message})
-		return false
-	_previous_camera = before if before != camera else null
-	if _previous_camera != null:
-		camera.cull_mask = _previous_camera.cull_mask
-	# Not current yet: until the first frame the camera sits at the origin, inside the level.
-	GSLog.info(CHANNEL, "kill view started", {"killer": info.get("killer", ""), "weapon": info.get("weapon", "")})
-	if hide_fn.is_valid():
-		for n: Variant in hide_fn.call():
-			if is_instance_valid(n) and (n as Object).get(&"visible") != null:
-				_hidden[n] = bool((n as Object).get(&"visible"))
-				(n as Object).set(&"visible", false)
-	return true
-
-
-## When the stage saw [param killer] kill [param victim], on its clock; NAN if it did not.
-func _kill_time(killer: int, victim: int) -> float:
-	if stage == null or killer == 0:
-		return NAN
-	var buffer: GSKillcamBuffer = stage.get(&"buffer")
-	if buffer == null:
-		return NAN
-	var kills: Array[Dictionary] = buffer.events_between(-INF, INF, &"kill")
-	for i in range(kills.size() - 1, -1, -1):
-		var d: Dictionary = kills[i]["data"]
-		if int(d.get("killer", 0)) == killer and (victim == 0 or int(d.get("victim", 0)) == victim):
-			return float(kills[i]["time"])
-	return NAN
-
-
-func _on_moment(seconds_from_kill: float) -> void:
-	_posed = {}
-	if stage != null and not is_nan(_kill_at):
-		_posed = stage.call(&"pose_at", _kill_at + seconds_from_kill, _killer, _victim)
-
-
-func _on_view(xform: Transform3D, fov: float, cursor: Vector2, has_cursor: bool) -> void:
-	if not camera.current:
-		camera.make_current()
-	var behind := kv.rules.camera == GSKillViewRules.Camera.BEHIND
-	if behind:
-		if _framing == null:
-			_framing = GSKillcamFraming.new(camera.get_world_3d(), int(stage.get(&"world_mask")) if stage != null else 1)
-		var v := _framing.place(GSKillViewRules.Camera.BEHIND, xform, fov, _posed.get("target"), get_process_delta_time())
-		xform = v["transform"]
-		fov = v["fov"]
-	camera.global_transform = xform
-	camera.fov = clampf(fov, 20.0, 150.0)
-	# The killer's crosshair belongs to the killer's screen, not one behind them.
-	crosshair.visible = has_cursor and not behind
-	crosshair.at = cursor
-	if present_fn.is_valid():
-		present_fn.call({"camera": camera, "aux": _aux, "fov": camera.fov, "cursor": cursor, "behind": behind, "crosshair": crosshair})
-
-
-func _on_finished(skipped: bool) -> void:
-	GSLog.info(CHANNEL, "kill view ended", {"skipped": skipped})
-	crosshair.visible = false
-	if present_fn.is_valid():
-		present_fn.call({})
-	if stage != null:
-		stage.call(&"restore_bodies")
-	_posed = {}
-	for n: Variant in _hidden:
-		if is_instance_valid(n):
-			(n as Object).set(&"visible", _hidden[n])
-	_hidden.clear()
-	if _previous_camera != null and is_instance_valid(_previous_camera):
-		_previous_camera.make_current()
-	_previous_camera = null
-	over.emit(skipped)
+	return GSSimKillcam.play_view(self, clip, info)
 
 
 func describe() -> Dictionary:

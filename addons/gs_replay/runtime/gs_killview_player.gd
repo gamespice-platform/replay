@@ -79,14 +79,6 @@ func _build_killcam() -> void:
 	killcam = GSKillcam.new()
 	if _frames != null:
 		killcam.frame_drawn.connect(Callable(_frames, &"show").bind(self))
-	killcam.finished.connect(_on_finished)
+	if _frames != null:
+		killcam.finished.connect(Callable(_frames, &"view_player_finished").bind(self))
 	add_child(killcam)
-
-
-func _on_finished(skipped: bool) -> void:
-	GSLog.debug(CHANNEL, "kill view over", {"skipped": skipped})
-	finished.emit(skipped)
-	if skipped:
-		respawn_requested.emit()
-		if respawn_fn.is_valid():
-			respawn_fn.call()

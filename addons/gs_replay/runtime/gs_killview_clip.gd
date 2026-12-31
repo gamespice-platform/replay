@@ -13,36 +13,12 @@ const MAX_SAMPLES := 4096
 
 ## The buffer for [param clip], failing with CODE_PARSE for anything that is not a clip.
 static func to_buffer(clip: Dictionary) -> GSResult:
-	var version := int(clip.get("v", 0))
-	if (version != GSKillViewRing.VERSION and version != 2) or not (clip.get("f") is PackedFloat32Array):
-		return GSResult.fail(GSError.CODE_PARSE, "Not a kill view clip.")
-	var flat: PackedFloat32Array = clip["f"]
-	var stride := GSKillViewRing.STRIDE if version == GSKillViewRing.VERSION else 19
-	var n := flat.size() / stride
-	if flat.size() % stride != 0 or n == 0 or n > MAX_SAMPLES:
-		return GSResult.fail(GSError.CODE_PARSE, "A kill view clip of the wrong size.", str(flat.size()))
 	var buffer := GSKillcamBuffer.new()
 	buffer.window_seconds = 120.0
 	buffer.max_frames = MAX_SAMPLES
-	var use_cursor := bool(clip.get("cursor", false))
-	for i in n:
-		var o := i * stride
-		for k in stride:
-			if not is_finite(flat[o + k]):
-				return GSResult.fail(GSError.CODE_PARSE, "A kill view clip holds a non-finite number.")
-		var q := Quaternion(flat[o + 4], flat[o + 5], flat[o + 6], flat[o + 7])
-		if q.length_squared() < 0.0001:
-			return GSResult.fail(GSError.CODE_PARSE, "A kill view clip holds a null rotation.")
-		var cur := Vector2(flat[o + 9], flat[o + 10]) if use_cursor else Vector2(-1.0, -1.0)
-		var aux := flat.slice(o + 11, o + stride)
-		aux.resize(GSKillViewRing.AUX)
-		var accepted := buffer.push_frame(flat[o], {
-			"p": Vector3(flat[o + 1], flat[o + 2], flat[o + 3]), "q": q.normalized(),
-			"fov": flat[o + 8], "cur": cur, "aux": aux,
-		})
-		if not accepted:
-			return GSResult.fail(GSError.CODE_PARSE, "A kill view clip out of time order.")
-	buffer.note_event(0.0, KIND_KILL, {"killer": clip.get("killer"), "info": clip.get("info", {})})
+	var error := GSSimKillcam.read_clip(clip, buffer)
+	if not error.is_empty():
+		return GSResult.fail(GSError.CODE_PARSE, error)
 	return GSResult.success(buffer)
 
 
