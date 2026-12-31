@@ -71,33 +71,11 @@ func is_open() -> bool:
 	return _file != null and not _finished
 
 
-## Appends one sealed chunk and flushes it.
+## Appends one sealed chunk and flushes it. Sets the chunk's [code]seq[/code] and [code]chain_hash[/code]: both depend on
+## where in which file it lands, so the same chunk saved into a clip gets different ones.
+# native-twin: GSSimReplayFile.write_chunk
 func write_chunk(chunk: GSReplayChunk) -> GSResult:
-	if not is_open():
-		return GSResult.fail(GSError.CODE_STATE, "No replay file is open.")
-	if max_file_bytes > 0:
-		var after := _bytes_written + chunk.frame_size() + _tail_size(_entries.size() + 1)
-		if after > max_file_bytes:
-			return GSResult.fail(
-				GSError.CODE_QUOTA,
-				"The replay reached its size limit; the file is finished rather than grown.",
-				"%s: %d bytes of %d" % [path, _bytes_written, max_file_bytes]
-			)
-
-	var offset := _bytes_written
-	var framed := chunk.frame(_entries.size(), _prev_hash, _key)
-	var wrote := _store(framed)
-	if not wrote.ok:
-		return wrote
-	_prev_hash = chunk.chain_hash
-	_entries.append({
-		"offset": offset, "first": chunk.first_tick, "last": chunk.last_tick,
-		"count": chunk.count, "flags": chunk.flags, "hash": chunk.chain_hash,
-	})
-	if _first_tick < 0:
-		_first_tick = chunk.first_tick
-	_last_tick = chunk.last_tick
-	return GSResult.success(offset)
+	return ClassDB.class_call_static(&"GSSimReplayFile", &"write_chunk", self, chunk)
 
 
 ## Writes the index and footer and closes the file. Idempotent.
@@ -171,10 +149,6 @@ func bytes_written() -> int:
 
 func chunk_count() -> int:
 	return _entries.size()
-
-
-func _tail_size(entries: int) -> int:
-	return 8 + entries * GSReplayFormat.INDEX_ENTRY_SIZE + GSReplayFormat.FOOTER_SIZE
 
 
 func _store(bytes: PackedByteArray) -> GSResult:

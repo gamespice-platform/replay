@@ -60,36 +60,24 @@ func note_kill(killer: Variant, victim: Variant, time: float, info: Dictionary =
 
 
 ## The ready clips at [param now]: [{victim, killer, clip}]. A clip that cannot be cut is dropped.
+# native-twin: GSSimKillViewEyes.collect
 func collect(now: float) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var keep: Array[Dictionary] = []
-	for p in _pending:
-		if now < float(p["time"]) + rules.post_seconds:
-			keep.append(p)
-			continue
-		var res := clip_for(p["killer"], float(p["time"]), p["info"])
-		if res.ok:
-			out.append({"victim": p["victim"], "killer": p["killer"], "clip": res.value})
-		else:
-			GSLog.debug(CHANNEL, "kill clip dropped", {"killer": str(p["killer"]), "why": res.error.message})
-	_pending = keep
-	return out
+	if _eyes == null:
+		return []
+	return _eyes.collect(self, now)
 
 
 ## The wire form of [param killer]'s view around [param kill_time]: plain Variants (no objects),
 ## times relative to the kill, ready for [method GSKillViewClip.to_buffer].
+# native-twin: GSSimKillViewEyes.clip_for
 func clip_for(killer: Variant, kill_time: float, info: Dictionary = {}) -> GSResult:
-	var track: Object = _tracks.get(killer)
-	if track == null or track.samples() == 0:
+	if _eyes == null:
 		return GSResult.fail(GSError.CODE_STATE, "No recorded view for the killer.", str(killer))
-	var from := kill_time - rules.lead_seconds
-	var to := kill_time + rules.post_seconds
-	var flat: PackedFloat32Array = track.clip(from, to, kill_time)
-	if flat.is_empty():
-		return GSResult.fail(GSError.CODE_STATE, "The killer's view does not cover the kill.", str(killer))
-	return GSResult.success({
-		"v": VERSION, "killer": killer, "cursor": rules.include_cursor, "f": flat, "info": info,
-	})
+	# The clip, or why there is none.
+	var cut: Variant = _eyes.clip_for(self, killer, kill_time, info)
+	if cut is Dictionary:
+		return GSResult.success(cut)
+	return GSResult.fail(GSError.CODE_STATE, str(cut), str(killer))
 
 
 func forget(id: Variant) -> void:

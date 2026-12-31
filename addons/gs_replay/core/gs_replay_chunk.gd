@@ -29,36 +29,10 @@ static func build(records: Array[GSReplayRecord], compression_mode: int) -> GSRe
 		ClassDB.class_call_static(&"GSSimReplayLog", &"encode", records, compression_mode))
 
 
-## The 38 bytes that precede the stored payload.
-func prefix_bytes() -> PackedByteArray:
-	var b := StreamPeerBuffer.new()
-	b.put_data(GSReplayFormat.ascii(GSReplayFormat.MAGIC_CHUNK))
-	b.put_u32(seq)
-	b.put_u64(first_tick)
-	b.put_u64(last_tick)
-	b.put_u32(count)
-	b.put_u8(flags)
-	b.put_u8(compression)
-	b.put_u32(raw_size)
-	b.put_u32(stored.size())
-	return b.data_array
-
-
 ## What [member chain_hash] must be, given the link before this one.
+# native-twin: GSSimReplayFile.link
 func compute_hash(previous: PackedByteArray, key: PackedByteArray) -> PackedByteArray:
-	return GSReplayFormat.digest(key, [previous, prefix_bytes(), stored])
-
-
-## The whole frame as it goes into a file: prefix, payload, hash. Sets [member seq] and
-## [member chain_hash], because both depend on where in which file the chunk lands — the
-## same chunk saved into a clip gets a different sequence number and a different link.
-func frame(p_seq: int, previous: PackedByteArray, key: PackedByteArray) -> PackedByteArray:
-	seq = p_seq
-	chain_hash = compute_hash(previous, key)
-	var out := prefix_bytes()
-	out.append_array(stored)
-	out.append_array(chain_hash)
-	return out
+	return ClassDB.class_call_static(&"GSSimReplayFile", &"link", self, previous, key)
 
 
 ## Parses a 38-byte prefix. The stored payload and the hash are the caller's to read,
@@ -91,13 +65,7 @@ func decode_records(max_raw_bytes: int) -> GSResult:
 	if not ClassDB.class_exists(&"GSSimReplayGlue"):
 		return GSResult.fail(GSError.CODE_STATE, "GameSpice Sim is not loaded, so a replay cannot be read.")
 	return ClassDB.class_call_static(&"GSSimReplayGlue", &"decode_chunk", self, max_raw_bytes,
-		GSReplayFormat.is_known_compression(compression), GSResult, GSReplayRecord,
-		Vector3i(GSError.CODE_QUOTA, GSError.CODE_VERSION, GSError.CODE_PARSE))
-
-
-## Bytes this chunk occupies in a file or in memory.
-func frame_size() -> int:
-	return GSReplayFormat.CHUNK_PREFIX_SIZE + stored.size() + GSReplayFormat.HASH_SIZE
+		GSReplayFormat.is_known_compression(compression), GSResult, GSReplayRecord)
 
 
 func describe() -> Dictionary:

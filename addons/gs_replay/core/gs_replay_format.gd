@@ -73,19 +73,9 @@ static func is_known_compression(mode: int) -> bool:
 
 
 ## SHA-256, or HMAC-SHA256 when [param key] is not empty, over the concatenated parts.
+# native-twin: GSSimReplayFile.digest
 static func digest(key: PackedByteArray, parts: Array[PackedByteArray]) -> PackedByteArray:
-	var joined := PackedByteArray()
-	for p in parts:
-		joined.append_array(p)
-	if not key.is_empty():
-		return GSHash.hmac_sha256(key, joined)
-	var ctx := HashingContext.new()
-	ctx.start(HashingContext.HASH_SHA256)
-	# update() errors on an empty buffer; the joined parts are never empty in this
-	# format (a preamble alone is twelve bytes), but a guard costs nothing.
-	if not joined.is_empty():
-		ctx.update(joined)
-	return ctx.finish()
+	return ClassDB.class_call_static(&"GSSimReplayFile", &"digest", key, parts)
 
 
 static func ascii(s: String) -> PackedByteArray:

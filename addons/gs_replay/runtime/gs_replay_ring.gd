@@ -18,46 +18,10 @@ var _bytes: int = 0
 var _dropped_for_bytes: int = 0
 
 
+## Keeps [param chunk], then drops what lies before the keyframe covering the window's start and what is over [member max_bytes].
+# native-twin: GSSimReplayFile.push
 func push(chunk: GSReplayChunk) -> void:
-	_chunks.append(chunk)
-	_bytes += chunk.frame_size()
-	_evict()
-
-
-func _evict() -> void:
-	if _chunks.size() < 2:
-		return
-	var window_start := _chunks[_chunks.size() - 1].last_tick - window_ticks
-
-	var keep_from := -1
-	for i in range(_chunks.size()):
-		var c := _chunks[i]
-		if c.first_tick > window_start:
-			break
-		if c.starts_with_keyframe():
-			keep_from = i
-	if keep_from > 0:
-		for i in range(keep_from):
-			_drop_front()
-	elif keep_from < 0:
-		# No keyframe covers the window's start; keep only what the window needs.
-		while _chunks.size() > 1 and _chunks[1].first_tick <= window_start:
-			_drop_front()
-
-	while _bytes > max_bytes and _chunks.size() > 1:
-		_drop_front()
-		# Said once, then counted: a ring that has reached its ceiling stays there, and a
-		# line per chunk from then on is a line per second forever. describe_lines has the count.
-		if _dropped_for_bytes == 0:
-			GSLog.debug(CHANNEL, "ring reached its byte ceiling; the oldest chunks now go first", {
-				"max_bytes": max_bytes, "window_ticks": window_ticks,
-			})
-		_dropped_for_bytes += 1
-
-
-func _drop_front() -> void:
-	var c: GSReplayChunk = _chunks.pop_front()
-	_bytes -= c.frame_size()
+	ClassDB.class_call_static(&"GSSimReplayFile", &"push", self, chunk)
 
 
 func clear() -> void:

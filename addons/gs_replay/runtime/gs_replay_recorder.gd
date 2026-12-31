@@ -81,8 +81,7 @@ func configure(config: GSReplayConfig, tick_rate: int) -> GSResult:
 
 func _init() -> void:
 	if _glue != null:
-		_glue.serve(self, GSResult, GSReplayChunk, GSLog.warn,
-			Vector3i(GSError.CODE_STATE, GSError.CODE_INVALID, GSError.CODE_QUOTA))
+		_glue.serve(self, GSResult, GSReplayChunk, GSLog.warn)
 
 
 ## Begins recording. [param path] empty records to the ring only, which is how a server
@@ -153,12 +152,6 @@ func record_value(tick: int, channel: StringName, value: Variant) -> GSResult:
 # native-twin: GSSimReplayGlue.keyframe
 func keyframe(tick: int, state: Variant) -> GSResult:
 	return _glue.keyframe(tick, state)
-
-
-## What a record call's status means to the caller.
-# native-twin: GSSimReplayGlue.taken
-func _taken(status: int, tick: int, channel: StringName) -> GSResult:
-	return _glue.taken(status, tick, channel)
 
 
 # native-twin: GSSimReplayGlue.seal

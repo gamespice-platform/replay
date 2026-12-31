@@ -49,7 +49,7 @@ var rows_fn: Callable = Callable()
 ## (player, feet, yaw, shown, pitch, speed, touched): poses one body. Fill `touched[player]` with what [member restore_body_fn] needs, once, before changing it.
 var place_body_fn: Callable = Callable()
 
-## Player node -> its body's pose as drawn (an opaque PackedFloat32Array, e.g. [code]GSHumanoidFigure.pose_record[/code]);
+## Player node -> its body's pose as drawn (an opaque PackedFloat32Array, e.g. [code]GSSimReplayPose.record[/code]);
 ## empty keeps none. Without it a replayed body shows whatever its clip last left.
 var pose_fn: Callable = Callable()
 
@@ -279,14 +279,6 @@ func pose_at(time: float, killer_id: Variant, victim_id: Variant) -> Dictionary:
 ## Returns {eye: the killer's eye Transform3D, target: the victim's chest} for what was recorded.
 func pose(s: Dictionary, killer_id: Variant, victim_id: Variant) -> Dictionary:
 	return GSSimKillcam.host_pose(self, s, killer_id, victim_id)
-
-
-## The camera for a [method pose] result: the killer's eye, or behind the killer looking at the victim.
-func place_camera(posed: Dictionary, base_fov: float, delta: float) -> Dictionary:
-	if _framing == null:
-		_framing = GSKillcamFraming.new(camera.get_world_3d() if is_inside_tree() else null, world_mask)
-	_framing.probe.collision_mask = world_mask
-	return _framing.place(int(camera_mode_fn.call()), posed["eye"], base_fov, posed.get("target"), delta)
 
 
 ## Puts back every body a replay moved.

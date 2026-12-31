@@ -87,20 +87,11 @@ func note_kill(killer: Variant, victim: Variant, time: float, info: Dictionary =
 
 
 ## The clips ready at [param time]: [{victim, clip, info}]. Holds each victim's respawn to the clip's end.
+# native-twin: GSSimKillViewEyes.deliver
 func collect(time: float, tick: int) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for c: Dictionary in ring.collect(time):
-		var clip: Dictionary = c["clip"]
-		var flat: PackedFloat32Array = clip.get("f", PackedFloat32Array())
-		if flat.is_empty():
-			continue
-		var span := flat[flat.size() - GSKillViewRing.STRIDE] - flat[0]
-		var hold := minf(rules.seconds, span + slowmo_margin)
-		var victim: Variant = c["victim"]
-		_hold(victim, tick + int(ceil(hold * float(tick_rate))))
-		GSLog.debug(CHANNEL, "a kill view clip is ready", {"victim": victim, "hold": hold})
-		out.append({"victim": victim, "clip": clip, "info": clip.get("info", {})})
-	return out
+	if _eyes == null:
+		return []
+	return _eyes.deliver(self, time, tick)
 
 
 ## The victim skipped: respawn now, if held and still waiting. False otherwise.
