@@ -107,7 +107,7 @@ func _test_real_stream() -> void:
 
 	var entity: GSNetIdentity = server.spawner.spawn(&"mover", 0, Transform3D.IDENTITY, 0).value
 	var moved := entity.behaviours[0] as Mover
-	var _r := seen.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
+	var _r: GSResult = seen.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
 
 	var now := [0]
 	# What the network really carried: [tick, peer, payload, delivery], before any tap.
@@ -131,7 +131,7 @@ func _test_real_stream() -> void:
 		now[0] = s
 		if s == JOIN_AT:
 			server.add_peer(LATE)
-			var _l := late.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
+			var _l: GSResult = late.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
 		moved.position += Vector3(0.5, 0.0, 0.25 * float(s % 5))
 		moved.health = 100 - s
 		var _a := rec.advance(s)
@@ -140,13 +140,13 @@ func _test_real_stream() -> void:
 			if q[2] != GSNetMessage.Delivery.UNRELIABLE:
 				continue
 			if q[0] == OBSERVER:
-				var _x := seen.receive_snapshot(q[1])
+				var _x: GSResult = seen.receive_snapshot(q[1])
 			elif q[0] == LATE:
-				var _y := late.receive_snapshot(q[1])
+				var _y: GSResult = late.receive_snapshot(q[1])
 		queue.clear()
-		var _o := server.receive_ack_payload(OBSERVER, seen.encode_ack())
+		var _o: GSResult = server.receive_ack_payload(OBSERVER, seen.encode_ack())
 		if s >= JOIN_AT:
-			var _p := server.receive_ack_payload(LATE, late.encode_ack())
+			var _p: GSResult = server.receive_ack_payload(LATE, late.encode_ack())
 	var _n := rec.stop()
 	tap.detach()
 
@@ -184,7 +184,7 @@ func _check_replay_into_fresh(seen: GSNetManager, entity: GSNetIdentity, moved: 
 		expected: Array, want: Array) -> void:
 	# Replay from the first record into a fresh client that has the entity.
 	var fresh := _manager(false, OBSERVER, "nt_replayed")
-	var _f := fresh.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
+	var _f: GSResult = fresh.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
 	var replayed: Array = []
 	var applied := [0]
 	var player := _player(f)
@@ -212,7 +212,7 @@ func _check_mid_stream_joiner(entity: GSNetIdentity, moved: Mover, f: GSReplayFi
 	# A client joining the playback mid-stream sees only the tail, which must be the sent tail.
 	var tail: Array = []
 	var joiner := _manager(false, OBSERVER, "nt_joiner")
-	var _j := joiner.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
+	var _j: GSResult = joiner.spawner.spawn_remote(&"mover", entity.net_id, 0, Transform3D.IDENTITY, 0)
 	var tail_applied := [0]
 	var late_player := _player(f)
 	var _lp := late_player.play()
