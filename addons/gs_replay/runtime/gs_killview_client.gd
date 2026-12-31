@@ -84,14 +84,8 @@ func describe_lines() -> PackedStringArray:
 
 
 ## The killer's crosshair: four ticks round a gap, at the recorded point of the screen (0..1).
-class Crosshair extends Control:
+class Crosshair extends GSSimReplayCrosshair:
 	var at := Vector2(0.5, 0.5):
 		set(v):
 			at = v
 			queue_redraw()
-
-	func _draw() -> void:
-		var c := Vector2(size.x * at.x, size.y * at.y)
-		var col := Color(1.0, 0.25, 0.2)
-		for d: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
-			draw_line(c + d * 4.0, c + d * 11.0, col, 2.0)
