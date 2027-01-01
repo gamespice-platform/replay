@@ -64,8 +64,12 @@ static func parse_prefix(bytes: PackedByteArray) -> GSResult:
 func decode_records(max_raw_bytes: int) -> GSResult:
 	if not ClassDB.class_exists(&"GSSimReplayGlue"):
 		return GSResult.fail(GSError.CODE_STATE, "GameSpice Sim is not loaded, so a replay cannot be read.")
-	return ClassDB.class_call_static(&"GSSimReplayGlue", &"decode_chunk", self, max_raw_bytes,
+	var decoded: GSResult = ClassDB.class_call_static(&"GSSimReplayGlue", &"decode_chunk", self, max_raw_bytes,
 		GSReplayFormat.is_known_compression(compression), GSResult, GSReplayRecord)
+	if not decoded.ok:
+		return decoded
+	# The native decoder hands back an untyped Array; the readers hold Array[GSReplayRecord].
+	return GSResult.success(Array(decoded.value as Array, TYPE_OBJECT, &"RefCounted", GSReplayRecord))
 
 
 func describe() -> Dictionary:
