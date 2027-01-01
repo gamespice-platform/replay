@@ -107,7 +107,7 @@ var touched: Dictionary = {}
 var seconds_fn: Callable = func() -> float: return 7.0
 
 ## Seconds, monotonic. Injected by a test.
-var now_fn: Callable = func() -> float: return Time.get_ticks_usec() / 1000000.0
+var now_fn: Callable = GSSimStatic.of(&"GSSimClock", &"ticks_sec")
 
 ## Shown as-is in the banner: the weapon id's words.
 var weapon_name_fn: Callable = func(id: String) -> String: return id.capitalize()
@@ -119,7 +119,7 @@ var weapon_icon_fn: Callable = Callable()
 var hide_while_playing: Array = []
 
 ## Where the camera sits ([enum GSKillViewRules.Camera]): the game's `mp_killview_camera`.
-var camera_mode_fn: Callable = func() -> int: return GSKillViewRules.Camera.EYE
+var camera_mode_fn: Callable = GSSimStatic.of(&"GSSimClock", &"eye_camera")
 
 ## (view: Dictionary) -> void, each frame of the replay and once with {} at its end: redraws the killer's
 ## screen from {camera, aux, fov}. aux is [method state_fn]'s row from index 5, as floats.
