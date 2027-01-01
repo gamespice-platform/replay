@@ -13,5 +13,7 @@ extends RefCounted
 # 17: GSKillcamHost.draw_fn / place_for / apply_for / event_for (many bodies drawn in one call).
 # 18: the kill view and killcam run in gs-sim (GSSimKillViewEyes, GSSimKillcamStage); GSKillViewRing.native_track and cache_newest are gone.
 # 19: the killcam's clock and the kill view's frame run in gs-sim (GSSimKillcam, GSSimKillViewSolo); GSKillViewClip.view_at is gone.
-const LEVEL := 19
-const OLDEST := 1
+# 20: Gone with the move into GameSpice Sim (needs 1129): GSReplayChunk.prefix_bytes, frame and frame_size,
+#     GSKillcamHost.place_camera.
+const LEVEL := 20
+const OLDEST := 20
