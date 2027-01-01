@@ -61,6 +61,7 @@ func validate() -> GSResult:
 	return GSResult.success(self)
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 func to_dictionary() -> Dictionary:
 	return {
 		"game": game,
@@ -73,6 +74,7 @@ func to_dictionary() -> Dictionary:
 	}
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 static func from_dictionary(d: Dictionary) -> GSResult:
 	var h := GSReplayHeader.new()
 	h.game = str(d.get("game", ""))
@@ -98,6 +100,7 @@ static func from_bytes(bytes: PackedByteArray) -> GSResult:
 	return from_dictionary(decoded as Dictionary)
 
 
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 func clone() -> GSReplayHeader:
 	var r: GSResult = from_dictionary(to_dictionary())
 	return r.value as GSReplayHeader if r.ok else GSReplayHeader.new()

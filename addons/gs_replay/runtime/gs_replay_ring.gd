@@ -51,6 +51,7 @@ func starts_with_keyframe() -> bool:
 
 ## Writes the last [param seconds] held (0: all) to [param path] as a complete replay; returns the
 ## writer's evidence. It starts at the keyframe at or before that moment, so it may run longer.
+# hot-script: rules runs when its definition is built or on an event. Per-tick work here: WRITE IT IN RUST.
 func save(
 	path: String,
 	header: GSReplayHeader,
