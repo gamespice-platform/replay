@@ -50,5 +50,6 @@ func skip() -> bool:
 	return server.skip(me, int(tick_fn.call()) if tick_fn.is_valid() else 0)
 
 
+# hot-script: rules runs on an event: leave / skip press. Per-tick work here: WRITE IT IN RUST.
 func forget(id: Variant) -> void:
 	server.forget(id)

@@ -107,6 +107,7 @@ func is_held(victim: Variant) -> bool:
 	return _held.has(victim)
 
 
+# hot-script: rules runs on an event: leave / skip press. Per-tick work here: WRITE IT IN RUST.
 func forget(id: Variant) -> void:
 	ring.forget(id)
 	_held.erase(id)

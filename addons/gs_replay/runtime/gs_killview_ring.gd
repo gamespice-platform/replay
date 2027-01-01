@@ -80,6 +80,7 @@ func clip_for(killer: Variant, kill_time: float, info: Dictionary = {}) -> GSRes
 	return GSResult.fail(GSError.CODE_STATE, str(cut), str(killer))
 
 
+# hot-script: rules runs on an event: leave / skip press. Per-tick work here: WRITE IT IN RUST.
 func forget(id: Variant) -> void:
 	_tracks.erase(id)
 	_newest.erase(id)
