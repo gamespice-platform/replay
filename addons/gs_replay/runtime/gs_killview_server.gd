@@ -50,14 +50,14 @@ func _init(p_rules: GSKillViewRules = null) -> void:
 ## Sets [member hold_fn] and [member release_fn] over a GameSpice Match GSRespawnQueue (keyed by
 ## [code]str(id)[/code]); [param queue_fn] returns it or null, [param respawn_fn] (id) -> GSResult.
 func use_respawn_queue(queue_fn: Callable, respawn_fn: Callable) -> void:
-	hold_fn = func(victim: Variant, until: int) -> int:
+	hold_fn = func(victim: Variant, until: int) -> int:  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 		var q: Object = queue_fn.call()
 		if q == null or not q.call(&"is_waiting", str(victim)):
 			return -1
 		var target := maxi(int(q.call(&"ready_tick", str(victim))), until)
 		q.call(&"enqueue_at", str(victim), target)
 		return target
-	release_fn = func(victim: Variant) -> bool:
+	release_fn = func(victim: Variant) -> bool:  # hot-script: hook callback for events, setup or a script override, not on a traced tick path. Per-tick work here: WRITE IT IN RUST.
 		var q: Object = queue_fn.call()
 		if q == null or not q.call(&"is_waiting", str(victim)):
 			return false
@@ -88,7 +88,7 @@ func note_kill(killer: Variant, victim: Variant, time: float, info: Dictionary =
 
 ## The clips ready at [param time]: [{victim, clip, info}]. Holds each victim's respawn to the clip's end.
 # native-twin: GSSimKillViewEyes.deliver
-func collect(time: float, tick: int) -> Array[Dictionary]:
+func collect(time: float, tick: int) -> Array[Dictionary]:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if _eyes == null:
 		return []
 	return _eyes.deliver(self, time, tick)

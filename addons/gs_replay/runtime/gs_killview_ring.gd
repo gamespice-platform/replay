@@ -61,7 +61,7 @@ func note_kill(killer: Variant, victim: Variant, time: float, info: Dictionary =
 
 ## The ready clips at [param now]: [{victim, killer, clip}]. A clip that cannot be cut is dropped.
 # native-twin: GSSimKillViewEyes.collect
-func collect(now: float) -> Array[Dictionary]:
+func collect(now: float) -> Array[Dictionary]:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if _eyes == null:
 		return []
 	return _eyes.collect(self, now)
@@ -70,7 +70,7 @@ func collect(now: float) -> Array[Dictionary]:
 ## The wire form of [param killer]'s view around [param kill_time]: plain Variants (no objects),
 ## times relative to the kill, ready for [method GSKillViewClip.to_buffer].
 # native-twin: GSSimKillViewEyes.clip_for
-func clip_for(killer: Variant, kill_time: float, info: Dictionary = {}) -> GSResult:
+func clip_for(killer: Variant, kill_time: float, info: Dictionary = {}) -> GSResult:  # hot-script: rules not on a traced tick path (events, setup or a script override). Per-tick work here: WRITE IT IN RUST.
 	if _eyes == null:
 		return GSResult.fail(GSError.CODE_STATE, "No recorded view for the killer.", str(killer))
 	# The clip, or why there is none.
