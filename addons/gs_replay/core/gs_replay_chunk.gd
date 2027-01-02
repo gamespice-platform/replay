@@ -69,7 +69,9 @@ func decode_records(max_raw_bytes: int) -> GSResult:
 	if not decoded.ok:
 		return decoded
 	# The native decoder hands back an untyped Array; the readers hold Array[GSReplayRecord].
-	return GSResult.success(Array(decoded.value as Array, TYPE_OBJECT, &"RefCounted", GSReplayRecord))
+	var records: Array[GSReplayRecord]
+	records.assign(decoded.value as Array)
+	return GSResult.success(records)
 
 
 func describe() -> Dictionary:
